@@ -305,6 +305,47 @@ body:not(.light) button.b:not(.g),body:not(.light) .go{box-shadow:0 0 18px -2px 
 .mnav{background:linear-gradient(135deg,color-mix(in srgb,var(--ac) 88%,#fff 0%),color-mix(in srgb,var(--vi) 70%,var(--ac)));box-shadow:0 0 26px -4px color-mix(in srgb,var(--ac) 70%,transparent),0 12px 28px -12px #000b}
 body.light{background:radial-gradient(90% 40% at 10% -5%,color-mix(in srgb,var(--ac) 20%,transparent),transparent 70%),radial-gradient(80% 40% at 100% 5%,#8b5cff1f,transparent 70%),linear-gradient(180deg,#eef2ff,#f6f8ff) fixed;background-color:#eef2ff}
 @media(prefers-reduced-motion:no-preference){body:not(.light) .card{transition:border-color .25s,box-shadow .25s}}
+
+/* ===== Liquid glass (Apple-style): floating pill bar, refractive frosted surfaces, fluid motion ===== */
+:root{--lg-blur:26px;--lg-edge:#ffffff40;--lg-fill:#ffffff14;--lg-spec:#ffffff55;--spring:cubic-bezier(.34,1.45,.5,1)}
+body.light{--lg-edge:#ffffffd0;--lg-fill:#ffffff8a;--lg-spec:#ffffffff}
+main{padding-bottom:calc(112px + var(--sab,0px))!important}
+nav{left:14px!important;right:14px!important;bottom:calc(var(--sab,0px) + 12px)!important;border-radius:34px!important;padding:6px!important;border:1px solid var(--lg-edge)!important;
+  background:linear-gradient(180deg,var(--lg-fill),color-mix(in srgb,var(--lg-fill) 40%,transparent))!important;
+  backdrop-filter:blur(var(--lg-blur)) saturate(2) brightness(1.08)!important;-webkit-backdrop-filter:blur(var(--lg-blur)) saturate(2) brightness(1.08)!important;
+  box-shadow:inset 0 1.5px 0 var(--lg-spec),inset 0 -1px 0 #ffffff1a,inset 0 0 22px #ffffff0d,0 18px 40px -12px #0009,0 0 0 .5px #0000004d!important;overflow:hidden!important;isolation:isolate}
+body.light nav{box-shadow:inset 0 1.5px 0 #fff,inset 0 -1px 0 #ffffff80,0 16px 34px -14px #1d2b5a55,0 0 0 .5px #00000014!important}
+nav::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(115deg,transparent 30%,#ffffff22 45%,transparent 60%);transform:translateX(-120%);animation:sheen 7s ease-in-out infinite}
+@keyframes sheen{0%,70%{transform:translateX(-120%)}100%{transform:translateX(120%)}}
+nav button{position:relative;z-index:1;border-radius:26px;transition:color .3s,transform .35s var(--spring)}
+nav button.a::before{display:none!important}
+nav button.a{color:var(--ac)}nav button.a span{filter:drop-shadow(0 0 8px var(--ac))}
+nav button.pr{transform:scale(.9)}
+#navInd{position:absolute;z-index:0;left:0;top:6px;bottom:6px;border-radius:26px;pointer-events:none;opacity:0;
+  background:linear-gradient(180deg,#ffffff38,#ffffff12);border:1px solid #ffffff55;
+  box-shadow:inset 0 1.5px 0 #ffffffaa,inset 0 -6px 14px color-mix(in srgb,var(--ac) 28%,transparent),0 0 22px -2px color-mix(in srgb,var(--ac) 60%,transparent),0 6px 16px -6px #0006;
+  backdrop-filter:blur(6px) saturate(1.6);-webkit-backdrop-filter:blur(6px) saturate(1.6);
+  transition:transform .55s var(--spring),width .55s var(--spring),opacity .3s}
+body.light #navInd{background:linear-gradient(180deg,#ffffffe6,#ffffff80);border-color:#ffffff;box-shadow:inset 0 1.5px 0 #fff,0 6px 16px -6px #1d2b5a44,0 0 18px -4px color-mix(in srgb,var(--ac) 50%,transparent)}
+#navInd.pr{transform-origin:center}
+/* every surface becomes glass */
+body:not(.light) .card,.card{background:linear-gradient(145deg,var(--lg-fill),color-mix(in srgb,var(--lg-fill) 30%,transparent))!important;border:1px solid var(--lg-edge)!important;
+  backdrop-filter:blur(var(--lg-blur)) saturate(1.8);-webkit-backdrop-filter:blur(var(--lg-blur)) saturate(1.8);
+  box-shadow:inset 0 1.5px 0 var(--lg-spec),inset 0 -1px 0 #ffffff10,0 16px 36px -20px #000a!important;border-radius:26px!important;position:relative}
+body.light .card{box-shadow:inset 0 1.5px 0 #fff,0 14px 30px -18px #1d2b5a44!important}
+header{background:transparent!important;backdrop-filter:none!important;border:0!important}
+#pills,.pills,.seg{backdrop-filter:blur(18px) saturate(1.7);-webkit-backdrop-filter:blur(18px) saturate(1.7);border:1px solid var(--lg-edge)!important;box-shadow:inset 0 1.5px 0 var(--lg-spec)!important}
+.mctl button,.mspd,.mnav,.nbar,#updBar{backdrop-filter:blur(20px) saturate(1.8);-webkit-backdrop-filter:blur(20px) saturate(1.8);border:1px solid var(--lg-edge);box-shadow:inset 0 1.5px 0 var(--lg-spec),0 10px 26px -10px #0009}
+.mnav{background:linear-gradient(135deg,color-mix(in srgb,var(--ac) 72%,transparent),color-mix(in srgb,var(--vi) 58%,transparent))!important}
+button,.b{transition:transform .35s var(--spring),box-shadow .3s,background .3s}
+button:active,.b:active{transform:scale(.95)}
+/* smooth, fluid screen change */
+section.a{animation:scr .55s var(--spring) both}
+@keyframes scr{from{opacity:0;transform:translateY(22px) scale(.985);filter:blur(8px)}to{opacity:1;transform:none;filter:none}}
+section.a .card{animation:cardin .6s var(--spring) both}
+section.a .card:nth-child(2){animation-delay:.05s}section.a .card:nth-child(3){animation-delay:.1s}section.a .card:nth-child(4){animation-delay:.15s}section.a .card:nth-child(n+5){animation-delay:.2s}
+@keyframes cardin{from{opacity:0;transform:translateY(26px) scale(.97)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){section.a,section.a .card,nav::after{animation:none}}
 </style>
 </head>
 <body>
@@ -834,6 +875,7 @@ setMode();
 <script src="theme.js"></script>
 <script src="appdata.js"></script>
 <script src="updater.js"></script>
+<script src="glass.js"></script>
 <script src="widget.js"></script>
 <script src="maplibre-gl.js"></script>
 <script src="ridemap.js"></script>
