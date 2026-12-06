@@ -124,7 +124,7 @@ class MainActivity : AppCompatActivity() {
             val best = d.supportedModes.maxByOrNull { it.refreshRate }
             if (best != null) window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
         } catch (e: Throwable) {}
-        web = WebView(this).apply { setBackgroundColor(Color.BLACK) }
+        web = WebView(this).apply { setBackgroundColor(Color.BLACK); setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null); overScrollMode = android.view.View.OVER_SCROLL_NEVER }
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
