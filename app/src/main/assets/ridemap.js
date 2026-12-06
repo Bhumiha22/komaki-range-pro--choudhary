@@ -270,6 +270,7 @@
   // map look follows the app theme and the satellite switch
   function applyKind() {
     const k = kind();
+    el("mapcard").classList.toggle("sat", k === "sat");
     if (GL && glEver) { if (k !== curKind) {
         curKind = k; glReady = false;
         GL.setStyle(STY[k], { diff: false }); // full reload so the route layers are added again on the new style

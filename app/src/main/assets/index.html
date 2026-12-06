@@ -288,6 +288,23 @@ body.navfull .maplibregl-ctrl-bottom-left{margin-bottom:calc(var(--sab,0px) + 92
 #updBar i{display:none;height:4px;border-radius:4px;background:color-mix(in srgb,var(--ac) 20%,transparent);margin-top:8px;overflow:hidden}#updBar i u{display:block;height:100%;width:0;background:var(--ac);box-shadow:0 0 10px var(--ac);transition:width .2s}
 #updBar button{border:0;font:inherit;cursor:pointer}#updGo{padding:10px 16px;border-radius:14px;background:var(--ac);color:#fff;font-weight:600}#updX{background:none;color:var(--mut);font-size:22px;padding:4px 8px}
 @keyframes updin{from{transform:translateY(-30px);opacity:0}to{transform:none;opacity:1}}
+
+/* ===== Futuristic skin: deep navy aurora instead of black, glass cards, neon edges ===== */
+:root{--bg:#070b1d;--card:#101733;--line:#25305a;--mut:#93a0c8;--glass:#0c1330d9;--hair:#8fa6ff22;--vi:#8b5cff}
+body:not(.light){background:radial-gradient(90% 45% at 12% -6%,color-mix(in srgb,var(--ac) 38%,transparent),transparent 70%),radial-gradient(80% 40% at 100% 8%,color-mix(in srgb,var(--vi) 34%,transparent),transparent 70%),radial-gradient(100% 50% at 50% 110%,#1a2a6b66,transparent 70%),linear-gradient(180deg,#0a1030,#0b1236 45%,#090e2b) fixed;background-color:#0a1030}
+body:not(.light) .card{background:linear-gradient(155deg,#ffffff16,#ffffff06 55%,#8b5cff10);border:1px solid #9fb4ff2e;box-shadow:inset 0 1px 0 #ffffff26,0 0 0 1px #00000030,0 18px 40px -22px color-mix(in srgb,var(--ac) 55%,#000);backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3)}
+body:not(.light) .card:hover,body:not(.light) .card:focus-within{border-color:color-mix(in srgb,var(--ac) 60%,transparent)}
+body:not(.light) nav,body:not(.light) header{background:#0b1233cc;backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);border-color:#9fb4ff24}
+body:not(.light) .log,body:not(.light) canvas,body:not(.light) pre{background:#0a1030}
+body:not(.light) #gmap{background:radial-gradient(circle at 50% 50%,color-mix(in srgb,var(--ac) 22%,#0c1438),#0a1030 75%)}
+body:not(.light) .mapcard.gl .maplibregl-canvas{filter:sepia(.55) hue-rotate(190deg) saturate(2.1) brightness(1.35) contrast(.95)}
+body:not(.light) .mapcard.sat .maplibregl-canvas,body:not(.light) .mapcard.satview .maplibregl-canvas{filter:none}
+body:not(.light) .mapcard{border:1px solid color-mix(in srgb,var(--ac) 45%,transparent);box-shadow:0 0 28px -6px color-mix(in srgb,var(--ac) 55%,transparent),0 18px 40px -22px #000}
+body:not(.light) button.b:not(.g),body:not(.light) .go{box-shadow:0 0 18px -2px color-mix(in srgb,var(--ac) 70%,transparent)}
+.posdot,.posarrow svg{filter:drop-shadow(0 0 8px var(--ac))}
+.mnav{background:linear-gradient(135deg,color-mix(in srgb,var(--ac) 88%,#fff 0%),color-mix(in srgb,var(--vi) 70%,var(--ac)));box-shadow:0 0 26px -4px color-mix(in srgb,var(--ac) 70%,transparent),0 12px 28px -12px #000b}
+body.light{background:radial-gradient(90% 40% at 10% -5%,color-mix(in srgb,var(--ac) 20%,transparent),transparent 70%),radial-gradient(80% 40% at 100% 5%,#8b5cff1f,transparent 70%),linear-gradient(180deg,#eef2ff,#f6f8ff) fixed;background-color:#eef2ff}
+@media(prefers-reduced-motion:no-preference){body:not(.light) .card{transition:border-color .25s,box-shadow .25s}}
 </style>
 </head>
 <body>
