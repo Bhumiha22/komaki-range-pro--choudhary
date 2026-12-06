@@ -48,8 +48,6 @@ jobs:
           SUBJ=$(git log -1 --pretty=%s | tr -d '\r' | cut -c1-140)
           gh release delete latest --yes --cleanup-tag || true
           # The app reads "build:N" and "notes:" from these release notes to offer in-app updates.
+          printf 'Komaki X1 Range Pro build %s (%s). Install over the old app and your data stays.\nbuild:%s\nnotes:%s\n' "$BUILD" "${GITHUB_SHA::7}" "$BUILD" "$SUBJ" > notes.txt
           gh release create latest KomakiX1RangePro.apk --prerelease \
-            --title "Latest debug build" \
-            --notes "Komaki X1 Range Pro build ${BUILD} (${GITHUB_SHA::7}). Install over the old app and your data stays.
-build:${BUILD}
-notes:${SUBJ}"
+            --title "Latest debug build" --notes-file notes.txt
