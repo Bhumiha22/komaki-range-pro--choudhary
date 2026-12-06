@@ -172,6 +172,15 @@
     const c = accent(), rnd = { "line-cap": "round", "line-join": "round" };
     if (GL.getSource("route")) return; // layers already there
     for (const k in sent) delete sent[k];
+    // futuristic touch: glowing 3D buildings on the vector styles (skipped quietly if the style has no building layer)
+    try {
+      if (kind() !== "sat" && !GL.getLayer("bld3d")) {
+        const srcs = GL.getStyle().sources || {}, vs = Object.keys(srcs).find(k => srcs[k].type === "vector");
+        if (vs) GL.addLayer({ id: "bld3d", type: "fill-extrusion", source: vs, "source-layer": "building", minzoom: 14.5,
+          paint: { "fill-extrusion-color": kind() === "dark" ? "#1b2a3d" : "#d6dde8", "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
+                   "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0], "fill-extrusion-opacity": 0.8 } });
+      }
+    } catch (e) {}
     try {
       GL.addSource("nav", { type: "geojson", data: emptyFC() });
       GL.addLayer({ id: "nav-case", type: "line", source: "nav", layout: rnd, paint: { "line-color": "#000000", "line-opacity": 0.5, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5, 17, 13] } });

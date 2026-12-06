@@ -29,3 +29,6 @@ Replace `app/src/main/assets/index.html` and keep this line right after `<head>`
 - Debug-signed APK, for personal sideloading. To update an installed copy, install the new APK over it.
 - Reconnect-after-restart works: the last picked scooter is remembered and reused without the chooser.
 - The app only collects data while it is open (as the web version did); the screen stays on while connected.
+
+## Updates
+The app checks this repo's `latest` release on launch and offers an in-app update (Settings → Check for updates). Updates are signed with the same key, so Android installs them over the old app and all data is kept.

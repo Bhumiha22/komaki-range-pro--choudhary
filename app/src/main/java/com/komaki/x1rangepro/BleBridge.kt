@@ -129,6 +129,34 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
         act.packageManager.getPackageInfo(act.packageName, 0).versionName ?: ""
     } catch (e: Exception) { "" }
 
+    // ---- self-update (see Updater.kt) ----
+    @Volatile private var updApk: java.io.File? = null
+
+    @JavascriptInterface
+    fun checkUpdate() { scope.launch { val r = Updater.check(act); emit("window.__upd&&window.__upd(${JSONObject.quote(r)})") } }
+
+    @JavascriptInterface
+    fun downloadUpdate(url: String) {
+        if (!url.startsWith("https://github.com/")) return
+        scope.launch {
+            try {
+                val f = Updater.download(act, url) { p -> emit("window.__updProg&&window.__updProg($p)") }
+                updApk = f
+                emit("window.__updProg&&window.__updProg(100)")
+                installUpdate()
+            } catch (e: Throwable) { emit("window.__updErr&&window.__updErr(${JSONObject.quote(e.message ?: "failed")})") }
+        }
+    }
+
+    @JavascriptInterface
+    fun installUpdate() {
+        val f = updApk ?: return
+        act.runOnUiThread {
+            try { val ok = Updater.install(act, f); emit("window.__updReady&&window.__updReady($ok)") }
+            catch (e: Throwable) { emit("window.__updErr&&window.__updErr(${JSONObject.quote(e.message ?: "install failed")})") }
+        }
+    }
+
     @JavascriptInterface
     fun setLightBars(light: Boolean) { act.runOnUiThread { act.setBarsLight(light) } }
 
