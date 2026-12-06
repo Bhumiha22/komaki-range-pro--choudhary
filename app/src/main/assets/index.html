@@ -380,6 +380,36 @@ section.a{animation:scr .5s var(--spring) both,drop .8s cubic-bezier(.22,.9,.25,
   background:radial-gradient(circle,transparent 52%,color-mix(in srgb,var(--ac) 55%,transparent) 60%,transparent 72%);animation:ring .85s cubic-bezier(.2,.7,.2,1) forwards}
 @keyframes ring{from{transform:scale(.4);opacity:.95}to{transform:scale(16);opacity:0}}
 @media(prefers-reduced-motion:reduce){section.a{animation:none}.ring{display:none}}
+
+/* ===== calmer, cleaner: no blue glows, no outlines anywhere, pure frosted glass ===== */
+section *:not(input):not(textarea):not(select),header *,nav *{border-color:transparent!important}
+.pills,nav,#updBar,.mnav,.nbar,.mctl button,.mspd{border-color:transparent!important}
+/* neutral light instead of blue glow */
+.mapcard,body:not(.light) .mapcard{box-shadow:0 20px 40px -22px #000b!important}
+nav button.a span{filter:none!important}
+.pills button.a{text-shadow:none!important}
+#navInd,.pInd{background:linear-gradient(180deg,#ffffff2e,#ffffff0d)!important;backdrop-filter:blur(10px) saturate(1.5);-webkit-backdrop-filter:blur(10px) saturate(1.5);
+  box-shadow:inset 0 1.5px 0 #ffffff70,inset 0 -1px 0 #ffffff18,0 6px 14px -8px #0008!important}
+body.light #navInd,body.light .pInd{background:linear-gradient(180deg,#ffffff8c,#ffffff3d)!important;box-shadow:inset 0 1.5px 0 #ffffffd0,0 6px 14px -8px #1d2b5a40!important}
+.posdot,.posarrow svg{filter:none}
+.mnav{box-shadow:0 12px 26px -12px #0009!important}
+#updBar{box-shadow:inset 0 1.5px 0 var(--lg-spec),0 14px 30px -12px #000a!important}
+/* inner tiles and buttons: frosted glass */
+.grid>div,.tile,.stat,.kpi,.hbtn,.msearch,.mrow,#m-swap,.b.g,button.g{background:linear-gradient(180deg,#ffffff1c,#ffffff08)!important;backdrop-filter:blur(14px) saturate(1.5);-webkit-backdrop-filter:blur(14px) saturate(1.5);box-shadow:inset 0 1.2px 0 #ffffff30!important}
+body.light .grid>div,body.light .tile,body.light .stat,body.light .kpi,body.light .hbtn,body.light .msearch,body.light .mrow,body.light #m-swap,body.light .b.g,body.light button.g{background:linear-gradient(180deg,#ffffffa6,#ffffff55)!important;box-shadow:inset 0 1.2px 0 #fff!important}
+/* map / ride card: frosted glass, never a flat white or black slab */
+.mapcard,body:not(.light) .mapcard,body.light .mapcard{background:linear-gradient(160deg,#ffffff26,#ffffff0d)!important;backdrop-filter:blur(22px) saturate(1.6);-webkit-backdrop-filter:blur(22px) saturate(1.6)}
+body.light .mapcard{background:linear-gradient(160deg,#ffffffa0,#ffffff55)!important}
+#gmap,body:not(.light) #gmap,body.light #gmap{background:transparent!important}
+.mapcard.gl #mlmap{background:transparent}
+/* the small water drop: short, soft, neutral */
+section.a{animation:scr .38s var(--spring) both,drop .55s cubic-bezier(.22,.9,.25,1) backwards}
+@keyframes drop{from{clip-path:circle(0px at var(--ox,50%) var(--oy,100%))}to{clip-path:circle(var(--or,1600px) at var(--ox,50%) var(--oy,100%))}}
+.ring{width:22px;height:22px;margin:-11px 0 0 -11px;background:radial-gradient(circle,transparent 58%,#ffffff55 64%,transparent 74%)!important;animation:ring .6s cubic-bezier(.2,.7,.2,1) forwards!important}
+@keyframes ring{from{transform:scale(.5);opacity:.8}to{transform:scale(6);opacity:0}}
+@keyframes drip{0%{scale:1 1}35%{scale:1.18 .9}70%{scale:.97 1.04}100%{scale:1 1}}
+.mrow,body.light .mrow{background:none!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.msearch input,.msearch .mrow input{background:transparent!important}
 </style>
 </head>
 <body>
