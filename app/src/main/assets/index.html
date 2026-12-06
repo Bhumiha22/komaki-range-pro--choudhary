@@ -410,6 +410,28 @@ section.a{animation:scr .38s var(--spring) both,drop .55s cubic-bezier(.22,.9,.2
 @keyframes drip{0%{scale:1 1}35%{scale:1.18 .9}70%{scale:.97 1.04}100%{scale:1 1}}
 .mrow,body.light .mrow{background:none!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .msearch input,.msearch .mrow input{background:transparent!important}
+
+/* ===== performance + true dark ===== */
+/* backdrop blur only on the small floating bar; everywhere else a cheap translucent gradient */
+.card,.mapcard,.pills,.mctl button,.mspd,.mnav,.nbar,#updBar,.grid>div,.tile,.stat,.kpi,.hbtn,.msearch,#m-swap,.b.g,button.g,#navInd,.pInd{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+nav{backdrop-filter:blur(18px) saturate(1.6)!important;-webkit-backdrop-filter:blur(18px) saturate(1.6)!important}
+/* no repainting clip-path; only cheap transform + opacity */
+section.a{animation:scr .32s cubic-bezier(.2,.8,.25,1) both!important}
+section.a .card{animation:none!important}
+@keyframes scr{from{opacity:0;transform:translate3d(0,14px,0)}to{opacity:1;transform:none}}
+/* background painted once on its own layer (a "fixed" body background repaints on every scroll frame) */
+body,body:not(.light),body.light{background:none!important}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;transform:translateZ(0)}
+body:not(.light)::before{background:radial-gradient(90% 40% at 15% -8%,#ffffff12,transparent 70%),radial-gradient(80% 40% at 100% 6%,#ffffff0b,transparent 70%),linear-gradient(180deg,#0b0c10,#050608)}
+body.light::before{background:radial-gradient(90% 40% at 10% -5%,#9db8ff40,transparent 70%),radial-gradient(80% 40% at 100% 5%,#c9b8ff33,transparent 70%),linear-gradient(180deg,#eef2ff,#f6f8ff)}
+html{background:#050608}html:has(body.light){background:#eef2ff}
+/* dark mode is dark: charcoal glass on near-black */
+body:not(.light){--bg:#050608;--card:#0f1115;--glass:#0c0d10e6;--lg-fill:#ffffff12;--lg-edge:#ffffff1a}
+body:not(.light) .card{background:linear-gradient(150deg,#ffffff14,#ffffff06)!important}
+body:not(.light) .mapcard{background:linear-gradient(150deg,#ffffff12,#ffffff05)!important}
+body:not(.light) nav{background:linear-gradient(180deg,#1a1c21d9,#0d0e12e6)!important}
+body:not(.light) .log,body:not(.light) canvas,body:not(.light) pre{background:#08090b}
+body:not(.light) .mapcard.gl .maplibregl-canvas{filter:none}
 </style>
 </head>
 <body>
@@ -941,7 +963,7 @@ setMode();
 <script src="updater.js"></script>
 <script src="glass.js"></script>
 <script src="widget.js"></script>
-<script src="maplibre-gl.js"></script>
+<script src="maplibre-gl.js" async></script>
 <script src="ridemap.js"></script>
 </body>
 </html>

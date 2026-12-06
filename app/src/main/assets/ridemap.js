@@ -140,9 +140,13 @@
 
   /* ---------- vector map (MapLibre) ---------- */
   const emptyFC = () => ({ type: "FeatureCollection", features: [] });
+  let glWait = 0;
   function initGL() {
+    if (typeof maplibregl === "undefined") { // the library loads in the background after the app opens
+      if (++glWait < 40) setTimeout(() => { if (visible() && !glTried) initGL(); }, 250); else glTried = true;
+      return;
+    }
     glTried = true;
-    if (typeof maplibregl === "undefined") return;
     try {
       curKind = kind();
       GL = new maplibregl.Map({ container: "mlmap", style: STY[curKind], center: [M.lon, M.lat], zoom: M.z, attributionControl: false, fadeDuration: 0, maxPitch: 70 });
@@ -762,16 +766,16 @@
   }
 
   /* ---------- lifecycle ---------- */
-  let shown = false;
+  let shown = false, tk = 0;
   setInterval(() => {
     const vis = visible();
     if (vis && !shown) {
-      shown = true; if (!glTried) initGL(); if (GL && glReady) GL.resize();
+      shown = true; if (!glTried) setTimeout(() => { if (visible() && !glTried) initGL(); }, 380); if (GL && glReady) GL.resize();
       draw(); setMsg(); renderList(); renderDest(); if (GL) sched(); if (T.watch == null) oneShot();
     }
     if (!vis) shown = false;
-    if (vis) stats();
-  }, 1000);
+    if (vis && ++tk % 4 === 0) stats();
+  }, 300);
   addEventListener("resize", () => { if (GL && glReady) GL.resize(); sched(); });
   setMsg(); stats(); renderList();
 })();
