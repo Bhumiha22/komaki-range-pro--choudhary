@@ -257,7 +257,7 @@
   function camStep(t) {
     CAM.raf = 0;
     if (!chaseOn() || !visible()) { CAM.on = false; return; }
-    if (t - CAM.lt < 30) { CAM.raf = requestAnimationFrame(camStep); return; } // about 30 frames a second is plenty
+    if (t - CAM.lt < 14) { CAM.raf = requestAnimationFrame(camStep); return; } // follows the screen refresh (about 60 to 70 fps on a 120 Hz phone)
     CAM.lt = t;
     const k = Math.min(1, (t - CAM.t0) / CAM.dur);
     const cur = [lerp(CAM.from[0], CAM.to[0], k), lerp(CAM.from[1], CAM.to[1], k)];

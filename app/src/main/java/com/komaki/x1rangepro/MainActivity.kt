@@ -118,6 +118,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setKeepOn(true) // default: screen stays on while the app is open
+        // ask Android for the phone's highest refresh rate (120 Hz where supported)
+        try {
+            @Suppress("DEPRECATION") val d = windowManager.defaultDisplay
+            val best = d.supportedModes.maxByOrNull { it.refreshRate }
+            if (best != null) window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
+        } catch (e: Throwable) {}
         web = WebView(this).apply { setBackgroundColor(Color.BLACK) }
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
