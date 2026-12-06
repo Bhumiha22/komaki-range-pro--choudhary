@@ -130,14 +130,17 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
     } catch (e: Exception) { "" }
 
     // ---- self-update (see Updater.kt) ----
+    @JavascriptInterface
+    fun canUpdate(): Boolean = BuildConfig.SELF_UPDATE
+
     @Volatile private var updApk: java.io.File? = null
 
     @JavascriptInterface
-    fun checkUpdate() { scope.launch { val r = Updater.check(act); emit("window.__upd&&window.__upd(${JSONObject.quote(r)})") } }
+    fun checkUpdate() { if (!BuildConfig.SELF_UPDATE) return; scope.launch { val r = Updater.check(act); emit("window.__upd&&window.__upd(${JSONObject.quote(r)})") } }
 
     @JavascriptInterface
     fun downloadUpdate(url: String) {
-        if (!url.startsWith("https://github.com/")) return
+        if (!BuildConfig.SELF_UPDATE || !url.startsWith("https://github.com/")) return
         scope.launch {
             try {
                 val f = Updater.download(act, url) { p -> emit("window.__updProg&&window.__updProg($p)") }

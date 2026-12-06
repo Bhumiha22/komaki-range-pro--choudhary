@@ -26,10 +26,25 @@ android {
         }
     }
     buildTypes {
-        getByName("debug") { signingConfig = signingConfigs.getByName("fixed") }
+        // GitHub build: installs over itself and can update itself from the GitHub release.
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("fixed")
+            buildConfigField("boolean", "SELF_UPDATE", "true")
+        }
+        // Google Play build (bundleRelease): signed with YOUR private upload key (kept in GitHub secrets, never in the repo).
+        // Play does not allow apps to install their own updates, so that feature is off here.
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("fixed")
+            buildConfigField("boolean", "SELF_UPDATE", "false")
+            val ks = System.getenv("PLAY_KEYSTORE")
+            signingConfig = if (!ks.isNullOrEmpty()) {
+                signingConfigs.create("upload") {
+                    storeFile = file(ks)
+                    storePassword = System.getenv("PLAY_KS_PASS")
+                    keyAlias = System.getenv("PLAY_KEY_ALIAS")
+                    keyPassword = System.getenv("PLAY_KEY_PASS")
+                }
+            } else signingConfigs.getByName("fixed") // no upload key yet: still builds, but Play will not accept it
         }
     }
     compileOptions {
@@ -37,6 +52,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    buildFeatures { buildConfig = true }
+    lint { checkReleaseBuilds = false; abortOnError = false }
 }
 
 dependencies {

@@ -3,6 +3,7 @@
 (function () {
   "use strict";
   const B = window.AndroidBle; if (!B || !B.checkUpdate) return;
+  if (B.canUpdate && !B.canUpdate()) { const bb = document.getElementById("bUpdate"); if (bb) bb.style.display = "none"; return; } // Play Store build updates through Play
   const $ = s => document.querySelector(s);
   let info = null, busy = false, manual = false;
 

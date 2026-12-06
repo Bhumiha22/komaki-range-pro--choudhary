@@ -51,3 +51,32 @@ jobs:
           printf 'Komaki X1 Range Pro build %s (%s). Install over the old app and your data stays.\nbuild:%s\nnotes:%s\n' "$BUILD" "${GITHUB_SHA::7}" "$BUILD" "$SUBJ" > notes.txt
           gh release create latest KomakiX1RangePro.apk --prerelease \
             --title "Latest debug build" --notes-file notes.txt
+
+      # A normal, permanent GitHub release for every build (the "latest" one above is what the app updates from).
+      - name: Versioned GitHub release
+        run: |
+          VER="v1.${GITHUB_RUN_NUMBER}"
+          cp KomakiX1RangePro.apk "KomakiX1RangePro-${VER}.apk"
+          gh release create "$VER" "KomakiX1RangePro-${VER}.apk" --target "$GITHUB_SHA" --title "Komaki X1 Range Pro ${VER}" \
+            --notes "$(git log -1 --pretty=%s)
+
+          Download the .apk below and install it over the old app. Your data stays." || true
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # Google Play bundle (.aab). Needs the four PLAY_* secrets, see PLAY_STORE.md. Never blocks the APK above.
+      - name: Build Google Play bundle
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KS_B64: ${{ secrets.PLAY_KEYSTORE_B64 }}
+          PLAY_KS_PASS: ${{ secrets.PLAY_KS_PASS }}
+          PLAY_KEY_ALIAS: ${{ secrets.PLAY_KEY_ALIAS }}
+          PLAY_KEY_PASS: ${{ secrets.PLAY_KEY_PASS }}
+        run: |
+          if [ -z "$KS_B64" ]; then echo "No PLAY_KEYSTORE_B64 secret yet - skipping the Play bundle."; exit 0; fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          export PLAY_KEYSTORE="$RUNNER_TEMP/upload.jks"
+          gradle bundleRelease --no-daemon --stacktrace
+          cp app/build/outputs/bundle/release/app-release.aab "KomakiX1RangePro-v1.${GITHUB_RUN_NUMBER}.aab"
+          gh release upload "v1.${GITHUB_RUN_NUMBER}" "KomakiX1RangePro-v1.${GITHUB_RUN_NUMBER}.aab" --clobber
