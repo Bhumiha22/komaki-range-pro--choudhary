@@ -8,7 +8,7 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.komaki.x1rangepro"
-        minSdk = 29
+        minSdk = 21
         targetSdk = 35
         // Every GitHub build gets a higher number, so each APK installs over the previous one.
         val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0

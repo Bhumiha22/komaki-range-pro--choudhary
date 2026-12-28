@@ -21,11 +21,14 @@ import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.Toast
+import androidx.annotation.RequiresApi
+import androidx.core.location.LocationManagerCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -43,7 +46,7 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
     private class Err(val kind: String, msg: String) : Exception(msg)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val adapter: BluetoothAdapter? = act.getSystemService(BluetoothManager::class.java)?.adapter
+    private val adapter: BluetoothAdapter? = (act.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
     private val prefs = act.getSharedPreferences("ble", Context.MODE_PRIVATE)
     private val links = ConcurrentHashMap<String, Link>()
     private val cccd: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
@@ -74,15 +77,41 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
     }
 
     // ---- voice guidance & scooter assistant: pre-warmed local female TTS (zero connect delay) ----
+    @RequiresApi(Build.VERSION_CODES.O)
+    private object Api26Audio {
+        fun build(attrs: AudioAttributes): AudioFocusRequest =
+            AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attrs).build()
+        fun request(a: AudioManager, req: Any) = a.requestAudioFocus(req as AudioFocusRequest)
+        fun abandon(a: AudioManager, req: Any) = a.abandonAudioFocusRequest(req as AudioFocusRequest)
+    }
+
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private val pendingSay = mutableListOf<Pair<String, Int>>()
     private val navAttrs = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-    private val focusReq = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-        .setAudioAttributes(navAttrs).build()
-    private val audio: AudioManager? = act.getSystemService(AudioManager::class.java)
+    private val focusReq: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Api26Audio.build(navAttrs) else null
+    private val audio: AudioManager? = act.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
+    private fun requestFocus() {
+        val a = audio ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusReq != null) {
+            Api26Audio.request(a, focusReq)
+        } else {
+            a.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        }
+    }
+
+    private fun abandonFocus() {
+        val a = audio ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusReq != null) {
+            Api26Audio.abandon(a, focusReq)
+        } else {
+            a.abandonAudioFocus(null)
+        }
+    }
 
     private fun pickFemaleVoice(e: TextToSpeech): android.speech.tts.Voice? = try {
         val femaleHints = listOf("-ena", "-enc", "-ene", "-sfg", "-tpf", "-tpc", "-iob", "-gba", "-gbc", "-gbg")
@@ -112,7 +141,7 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
     private fun speakNow(text: String, mode: Int) {
         val e = tts ?: return
         if (mode == TextToSpeech.QUEUE_FLUSH) activeUtterances.set(0)
-        if (activeUtterances.getAndIncrement() == 0) audio?.requestAudioFocus(focusReq)
+        if (activeUtterances.getAndIncrement() == 0) requestFocus()
         e.speak(text, mode, null, "v_${System.nanoTime()}")
     }
 
@@ -120,7 +149,7 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
         if (id == "warm") return
         if (activeUtterances.decrementAndGet() <= 0) {
             activeUtterances.set(0)
-            audio?.abandonAudioFocusRequest(focusReq)
+            abandonFocus()
         }
     }
 
@@ -183,7 +212,7 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
             pendingSay.clear()
             activeUtterances.set(0)
             tts?.stop()
-            audio?.abandonAudioFocusRequest(focusReq)
+            abandonFocus()
         }
     }
 
@@ -246,17 +275,39 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
 
     @JavascriptInterface
     fun saveFile(name: String, mime: String, b64: String) {
+        val safeName = File(name).name.ifEmpty { "komaki-backup.json" }
         scope.launch {
             try {
                 val bytes = Base64.decode(b64, Base64.DEFAULT)
-                val cv = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, name)
-                    put(MediaStore.Downloads.MIME_TYPE, mime)
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val cv = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                        put(MediaStore.Downloads.MIME_TYPE, mime)
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    }
+                    val uri = act.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+                        ?: throw Exception("Could not create download entry")
+                    act.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+                    toast("Saved to Downloads: $safeName")
+                } else {
+                    val ok = suspendCancellableCoroutine<Boolean> { c ->
+                        act.runOnUiThread { act.requestStoragePermission { if (c.isActive) c.resume(it) } }
+                    }
+                    val dir = if (ok) {
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    } else {
+                        act.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: act.filesDir
+                    }
+                    dir.mkdirs()
+                    val out = File(dir, safeName)
+                    out.writeBytes(bytes)
+                    if (ok) {
+                        android.media.MediaScannerConnection.scanFile(act, arrayOf(out.absolutePath), arrayOf(mime), null)
+                        toast("Saved to Downloads: $safeName")
+                    } else {
+                        toast("Saved to app folder: ${out.name}")
+                    }
                 }
-                val uri = act.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)!!
-                act.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
-                toast("Saved to Downloads: $name")
             } catch (e: Throwable) {
                 toast("Save failed: ${e.message}")
             }
@@ -397,8 +448,8 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
         act.runOnUiThread {
             sheet = ScanSheet(act, { result.complete(it) }, { result.complete(null) }).also { it.show() }
             scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb)
-            val lm = act.getSystemService(LocationManager::class.java)
-            if (lm != null && !lm.isLocationEnabled) toast("Location is OFF. Turn it on, or the scan may find nothing.")
+            val lm = act.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            if (lm != null && !LocationManagerCompat.isLocationEnabled(lm)) toast("Location is OFF. Turn it on, or the scan may find nothing.")
         }
         try {
             return result.await() ?: throw Err("NotFoundError", "No device selected")
@@ -427,7 +478,11 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
         val link = Link(addr)
         links[addr] = link
         val dev = adapter!!.getRemoteDevice(addr)
-        link.gatt = dev.connectGatt(act, false, link, BluetoothDevice.TRANSPORT_LE)
+        link.gatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            dev.connectGatt(act, false, link, BluetoothDevice.TRANSPORT_LE)
+        } else {
+            dev.connectGatt(act, false, link)
+        }
         try {
             withTimeout(15_000) { link.ready.await() }
         } catch (e: Throwable) {
