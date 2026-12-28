@@ -46,11 +46,20 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk KomakiX1RangePro.apk
           BUILD=$((100 + GITHUB_RUN_NUMBER))
           SUBJ=$(git log -1 --pretty=%s | tr -d '\r' | cut -c1-140)
-          gh release delete latest --yes --cleanup-tag || true
-          # The app reads "build:N" and "notes:" from these release notes to offer in-app updates.
+          # The app reads version.json (fast, no API rate limit) and falls back to release notes ("build:N" / "notes:").
+          SIZE=$(stat -c%s KomakiX1RangePro.apk)
+          jq -n --argjson build "$BUILD" --arg notes "$SUBJ" --argjson size "$SIZE" \
+            --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/KomakiX1RangePro.apk" \
+            '{build:$build,notes:$notes,size:$size,url:$url}' > version.json
           printf 'Komaki X1 Range Pro build %s (%s). Install over the old app and your data stays.\nbuild:%s\nnotes:%s\n' "$BUILD" "${GITHUB_SHA::7}" "$BUILD" "$SUBJ" > notes.txt
-          gh release create latest KomakiX1RangePro.apk --prerelease \
-            --title "Latest debug build" --notes-file notes.txt
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest KomakiX1RangePro.apk version.json --clobber
+            gh release edit latest --prerelease --target "$GITHUB_SHA" \
+              --title "Latest debug build" --notes-file notes.txt
+          else
+            gh release create latest KomakiX1RangePro.apk version.json --prerelease --target "$GITHUB_SHA" \
+              --title "Latest debug build" --notes-file notes.txt
+          fi
 
       # A normal, permanent GitHub release for every build (the "latest" one above is what the app updates from).
       - name: Versioned GitHub release

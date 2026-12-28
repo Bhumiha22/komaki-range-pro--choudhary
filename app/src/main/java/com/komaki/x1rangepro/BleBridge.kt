@@ -140,7 +140,11 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
 
     @JavascriptInterface
     fun downloadUpdate(url: String) {
-        if (!BuildConfig.SELF_UPDATE || !url.startsWith("https://github.com/")) return
+        if (!BuildConfig.SELF_UPDATE) return
+        if (!url.startsWith("https://github.com/")) {
+            emit("window.__updErr&&window.__updErr(${JSONObject.quote("Invalid update URL")})")
+            return
+        }
         scope.launch {
             try {
                 val f = Updater.download(act, url) { p -> emit("window.__updProg&&window.__updProg($p)") }
