@@ -870,12 +870,27 @@ $("#bRC").onclick=()=>{if(confirm("Delete all rides?")){S.rides=[];LS.set("rides
 // JBD: negative current = discharging. The ride clock starts when power use starts (after a 4 s check),
 // stops 3 min after power use ends (the idle time is not counted), or right away when charging starts.
 const R={on:false,auto:false,t0:0,soc0:null,wh:0,max:0};
-const PW={on:0,off:0};
+const PW={on:0,off:0,chg:0};
 function autoPower(i){
   if(!$("#autoR").checked||S.sim_on)return;const now=i.t,drain=i.cur<-.5,chg=i.cur>.5;
-  if(drain){PW.off=0;if(R.on){const P=i.volt*-i.cur;if(P>R.max)R.max=P;autoMode(P)}
+  const moving=!!(window.gpsMoving&&window.gpsMoving());
+  if(drain){PW.off=0;PW.chg=0;if(R.on){const P=i.volt*-i.cur;if(P>R.max)R.max=P;autoMode(P)}
     if(!PW.on)PW.on=now;else if(!R.on&&now-PW.on>4000)rideStart(true,PW.on)}
-  else{PW.on=0;if(R.on&&R.auto){if(window.gpsMoving&&window.gpsMoving()){PW.off=0}else if(chg){PW.off=0;rideStop()}else if(!PW.off)PW.off=now;else if(now-PW.off>180000){const e=PW.off;PW.off=0;rideStop(e)}}}}
+  else{
+    PW.on=0;
+    if(R.on&&R.auto){
+      if(moving){PW.off=0;PW.chg=0;return}
+      if(chg){
+        if(!PW.chg)PW.chg=now;
+        else if(now-PW.chg>15000){PW.off=0;PW.chg=0;rideStop(PW.chg)}
+      }else{
+        PW.chg=0;
+        if(!PW.off)PW.off=now;
+        else if(now-PW.off>180000){const e=PW.off;PW.off=0;rideStop(e)}
+      }
+    }
+  }
+}
 function rideStart(auto,t0){
   Object.assign(R,{on:true,auto:!!auto,t0:t0||Date.now(),soc0:latest("soc"),wh:0,max:0});SPD.length=0;
   $("#bRs").disabled=true;$("#bRe").disabled=false;render()}

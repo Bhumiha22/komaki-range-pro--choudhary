@@ -44,7 +44,7 @@
   const last0 = LS.get("lastPos", null);
   const M = { z: last0 ? 16 : 3.9, lat: last0 ? last0[0] : 22.5, lon: last0 ? last0[1] : 79, follow: true, pos: last0, view: null,
     hd: 0, sat: !!LS.get("mapSat", false), dest: null, from: null, nav: null, navInfo: null, needRoute: false };
-  const T = { watch: null, pts: [], km: 0, vmax: 0, sp: 0, lastT: 0, fixT: 0, hist: [], acc: 0 };
+  const T = { watch: null, pts: [], km: 0, vmax: 0, sp: 0, lastT: 0, fixT: 0, lastMoveT: 0, hist: [], acc: 0 };
   let navOn = false, navRide = false, stepIdx = 1, said = 0, lastStep = -1, offCnt = 0, pendingStart = false, navTotal = 0, navCum = [];
   // follow camera (Google-style: heading up, tilted, the arrow sits in the lower part of the screen)
   const CAM = { on: false, raf: 0, padH: 0, from: null, to: null, cur: null, t0: 0, dur: 1000, b0: 0, b1: 0, bear: 0, pitch: 0, z: 17, zT: 17, zoff: 0, lastFix: 0 };
@@ -344,7 +344,7 @@
   /* ---------- Google-style follow camera ---------- */
   const baseZ = v => v > 45 ? 16.2 : v > 25 ? 16.8 : 17.4;       // zoom out a little when you go faster
   const clampZ = z => Math.max(12, Math.min(19, z));
-  const chaseOn = () => !!(GL && glReady && M.follow && !M.view && (navOn || R.on));
+  const chaseOn = () => !!(GL && glReady && M.follow && !M.view && (navOn || R.on || T.sp >= 3 || (T.lastMoveT && Date.now() - T.lastMoveT < 15000)));
   const camPad = () => ({ top: Math.round((CAM.padH || 600) * 0.18), bottom: 0, left: 0, right: 0 }); // arrow sits low on screen
   function chaseReset() { CAM.on = false; CAM.lastFix = 0; if (CAM.raf) { cancelAnimationFrame(CAM.raf); CAM.raf = 0; } }
   function camFix(ll, spd) {       // a new GPS fix: glide the camera and arrow there over about a second
@@ -844,7 +844,7 @@
   const card = (k, v, u) => `<div><div class="k">${k}</div><div class="v">${v == null ? '<span class="na">N/A</span>' : v + " <small>" + u + "</small>"}</div></div>`;
   function stats() {
     const sec = R.on ? (Date.now() - R.t0) / 1000 : 0, avg = R.on && sec > 15 ? T.km / (sec / 3600) : 0;
-    el("m-spd").textContent = R.on && T.sp >= 1 ? Math.round(T.sp) : 0;
+    el("m-spd").textContent = T.sp >= 1 ? Math.round(T.sp) : 0;
     el("m-grid").innerHTML = card("Distance", R.on ? T.km.toFixed(2) : null, "km") + card("Average", avg ? avg.toFixed(1) : null, "km/h") +
       card("Top speed", R.on && T.vmax ? Math.round(T.vmax) : null, "km/h");
     el("m-loc").classList.toggle("attn", (navOn || R.on) && !M.follow && !M.view);
@@ -859,9 +859,17 @@
       return;
     }
     T.acc = acc;
-    M.pos = ll; LS.set("lastPos", ll); T.fixT = Date.now();
+    const now = Date.now();
+    const prevFix = T.hist.length ? T.hist[T.hist.length - 1] : null;
+    M.pos = ll; LS.set("lastPos", ll); T.fixT = now;
     let v = c.speed != null && !isNaN(c.speed) ? c.speed * 3.6 : null;
-    T.hist.push({ t: T.fixT, ll }); while (T.hist.length && T.fixT - T.hist[0].t > 45000) T.hist.shift();
+    if (v == null && prevFix && acc <= 60) {
+      const dh = hav(prevFix.ll, ll), dt = (now - prevFix.t) / 1000;
+      if (dt >= 0.5 && dh >= Math.max(4, acc * 0.35) && dh / dt < 50) v = dh / dt * 3.6;
+    }
+    T.hist.push({ t: now, ll }); while (T.hist.length && now - T.hist[0].t > 45000) T.hist.shift();
+    if (v != null && v >= 3 && v < 140) T.lastMoveT = now;
+    else if (prevFix && acc <= 60 && hav(prevFix.ll, ll) >= Math.max(8, acc * 0.5)) T.lastMoveT = now;
     // Strict filtering only for recorded ride distance/route so stationary drift and coarse fixes don't corrupt rides
     if (R.on && acc <= 35) {
       const lp = T.pts[T.pts.length - 1];
@@ -893,12 +901,21 @@
   function watchStart() { if (geo() && T.watch == null) T.watch = geo().watchPosition(onPos, onErr, GO); }
   function watchStop() { if (T.watch != null) { geo().clearWatch(T.watch); T.watch = null; } }
 
-  // True while the scooter is really moving (speed, or position change in the last 45 s). Used so that coasting or
-  // regen braking downhill (no power drawn, or current flowing back into the battery) does not end the ride.
+  // True while the bike is running/coasting (speed, path distance, or recent movement in the last 60 s).
+  // Used so letting off the throttle or regen braking downhill never stops the ride or the map.
   window.gpsMoving = function () {
-    if (!R.on || Date.now() - T.fixT > 30000) return false;
-    if (T.sp >= 7) return true;
-    const h = T.hist; return h.length > 1 && hav(h[0].ll, h[h.length - 1].ll) >= 40;
+    if (navOn) return true;
+    const now = Date.now();
+    if (!T.fixT || now - T.fixT > 60000) return false;
+    if (T.sp >= 3) return true;
+    if (T.lastMoveT && now - T.lastMoveT < 60000) return true;
+    const h = T.hist;
+    if (h.length > 1) {
+      let path = 0;
+      for (let i = 1; i < h.length; i++) { const d = hav(h[i - 1].ll, h[i].ll); if (d >= 3) path += d; }
+      if (path >= 15 || hav(h[0].ll, h[h.length - 1].ll) >= 15) return true;
+    }
+    return false;
   };
 
   /* ---------- hook the existing ride start / stop ---------- */
@@ -906,7 +923,7 @@
   window.rideStart = function (auto, t0) {
     const was = R.on; startOrig(auto, t0);
     if (!was && R.on) {
-      Object.assign(T, { pts: [], km: 0, vmax: 0, sp: 0, lastT: 0, hist: [] }); M.view = null;
+      Object.assign(T, { pts: [], km: 0, vmax: 0, lastT: 0 }); M.view = null;
       if (!M.dest) { M.follow = true; if (M.pos) { M.z = 17; center(M.pos[0], M.pos[1]); } }
       watchStart();
       setMsg();
@@ -915,17 +932,18 @@
   window.rideStop = function (end) {
     const was = R.on, n = S.rides.length; stopOrig(end);
     if (!was) return;
-    // Keep GPS alive while turn-by-turn navigation or the Ride tab is still open
-    if (!navOn && !visible()) watchStop();
+    const keepMoving = navOn || (T.sp >= 3 && Date.now() - T.fixT < 15000);
+    // Keep GPS alive while turn-by-turn navigation, moving, or the Ride tab is still open
+    if (!keepMoving && !visible()) watchStop();
     if (S.rides.length > n) {
       const r = S.rides[S.rides.length - 1];
       r.km = Math.round(T.km * 100) / 100; r.vmax = Math.round(T.vmax); r.route = thin(T.pts);
       S.rides.forEach((x, i) => { if (i < S.rides.length - 60) delete x.route; }); // keep routes for the latest 60 rides
       LS.set("rides", S.rides);
     }
-    if (!navOn) T.sp = 0;
-    setMsg(); stats(); renderList(); sched(); chaseReset();
-    if (GL && glReady && !navOn) GL.easeTo({ pitch: 0, bearing: 0, duration: 700 });
+    if (!keepMoving) { T.sp = 0; chaseReset(); }
+    setMsg(); stats(); renderList(); sched();
+    if (GL && glReady && !keepMoving) GL.easeTo({ pitch: 0, bearing: 0, duration: 700 });
   };
   function thin(a, max = 700) {
     const r = q => [+q[0].toFixed(5), +q[1].toFixed(5)];
