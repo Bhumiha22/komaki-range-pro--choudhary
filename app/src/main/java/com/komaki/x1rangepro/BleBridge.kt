@@ -257,7 +257,12 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
         else -> throw Err("NotSupportedError", "Unknown method $method")
     }
 
-    private val allowedHosts = setOf("photon.komoot.io", "nominatim.openstreetmap.org", "router.project-osrm.org")
+    private val allowedHosts = setOf(
+        "photon.komoot.io",
+        "nominatim.openstreetmap.org",
+        "router.project-osrm.org",
+        "routing.openstreetmap.de"
+    )
 
     /** HTTPS GET for place search and routing, with an app User-Agent as the OpenStreetMap services require. */
     private suspend fun httpGet(url: String): String = withContext(Dispatchers.IO) {

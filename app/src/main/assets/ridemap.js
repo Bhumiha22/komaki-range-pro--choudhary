@@ -12,17 +12,31 @@
 
   /* ---------- map sources ---------- */
   const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+  const ESRI_ROADS = "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}";
+  const ESRI_LABELS = "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}";
   const STY = {
-    dark: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
-    light: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
-    sat: { version: 8, sources: { sat: { type: "raster", tiles: [ESRI], tileSize: 256, maxzoom: 19, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" } }, layers: [{ id: "sat", type: "raster", source: "sat" }] }
+    dark: "https://tiles.openfreemap.org/styles/dark",
+    light: "https://tiles.openfreemap.org/styles/liberty",
+    sat: {
+      version: 8,
+      sources: {
+        sat: { type: "raster", tiles: [ESRI], tileSize: 256, maxzoom: 19, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" },
+        satr: { type: "raster", tiles: [ESRI_ROADS], tileSize: 256, maxzoom: 19 },
+        satl: { type: "raster", tiles: [ESRI_LABELS], tileSize: 256, maxzoom: 19 }
+      },
+      layers: [
+        { id: "sat", type: "raster", source: "sat" },
+        { id: "sat-roads", type: "raster", source: "satr", paint: { "raster-opacity": 0.72 } },
+        { id: "sat-labels", type: "raster", source: "satl" }
+      ]
+    }
   };
   const RAST = {
     dark: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
     light: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png",
     sat: ESRI
   };
-  const CREDIT = { dark: "© OpenStreetMap contributors © CARTO", light: "© OpenStreetMap contributors © CARTO", sat: "Imagery © Esri, Maxar, Earthstar Geographics" };
+  const CREDIT = { dark: "© OpenStreetMap contributors · OpenFreeMap", light: "© OpenStreetMap contributors · OpenFreeMap", sat: "Imagery © Esri, Maxar, Earthstar Geographics" };
   const HOUSE = '<svg viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>';
   const isLight = () => document.body.classList.contains("light");
   const kind = () => M.sat ? "sat" : isLight() ? "light" : "dark";
@@ -30,10 +44,10 @@
   const last0 = LS.get("lastPos", null);
   const M = { z: last0 ? 16 : 3.9, lat: last0 ? last0[0] : 22.5, lon: last0 ? last0[1] : 79, follow: true, pos: last0, view: null,
     hd: 0, sat: !!LS.get("mapSat", false), dest: null, from: null, nav: null, navInfo: null, needRoute: false };
-  const T = { watch: null, pts: [], km: 0, vmax: 0, sp: 0, lastT: 0, fixT: 0, hist: [] };
+  const T = { watch: null, pts: [], km: 0, vmax: 0, sp: 0, lastT: 0, fixT: 0, hist: [], acc: 0 };
   let navOn = false, navRide = false, stepIdx = 1, said = 0, lastStep = -1, offCnt = 0, pendingStart = false, navTotal = 0, navCum = [];
   // follow camera (Google-style: heading up, tilted, the arrow sits in the lower part of the screen)
-  const CAM = { on: false, raf: 0, lt: 0, from: null, to: null, cur: null, t0: 0, dur: 1000, b0: 0, b1: 0, bear: 0, pitch: 0, z: 17, zT: 17, zoff: 0, lastFix: 0 };
+  const CAM = { on: false, raf: 0, padH: 0, from: null, to: null, cur: null, t0: 0, dur: 1000, b0: 0, b1: 0, bear: 0, pitch: 0, z: 17, zT: 17, zoff: 0, lastFix: 0 };
   const PITCH = 0; // flat, so the dot is exactly where you are
   let GL = null, glReady = false, glEver = false, glTried = false, curKind = "", posEl = null, posMk = null, destEl = null, destMk = null, fromEl = null, fromMk = null, homeEl = null, homeMk = null, routing = false;
   let home = LS.get("home", null), pickHome = false, resumeT = 0, posArrow = false;
@@ -140,7 +154,16 @@
 
   /* ---------- vector map (MapLibre) ---------- */
   const emptyFC = () => ({ type: "FeatureCollection", features: [] });
-  let glWait = 0;
+  function circlePoly(ll, rMeters, steps = 28) {
+    const k = Math.cos(ll[0] * Math.PI / 180) * 111320, coords = [];
+    for (let i = 0; i <= steps; i++) {
+      const a = i / steps * Math.PI * 2;
+      coords.push([ll[1] + Math.cos(a) * rMeters / (k || 1), ll[0] + Math.sin(a) * rMeters / 111320]);
+    }
+    return { type: "Feature", geometry: { type: "Polygon", coordinates: [coords] } };
+  }
+  const BILINGUAL_TF = ["case", ["has", "name:nonlatin"], ["concat", ["get", "name:latin"], "\n", ["get", "name:nonlatin"]], ["coalesce", ["get", "name_en"], ["get", "name"]]];
+  let glWait = 0, glErrT = 0, lpTimer = 0, lpStart = null;
   function initGL() {
     if (typeof maplibregl === "undefined") { // the library loads in the background after the app opens
       if (++glWait < 40) setTimeout(() => { if (visible() && !glTried) initGL(); }, 250); else glTried = true;
@@ -149,48 +172,126 @@
     glTried = true;
     try {
       curKind = kind();
-      GL = new maplibregl.Map({ container: "mlmap", style: STY[curKind], center: [M.lon, M.lat], zoom: M.z, attributionControl: false, fadeDuration: 0, maxPitch: 70 });
+      GL = new maplibregl.Map({
+        container: "mlmap",
+        style: STY[curKind],
+        center: [M.lon, M.lat],
+        zoom: M.z,
+        attributionControl: false,
+        fadeDuration: 150,
+        refreshExpiredTiles: false,
+        maxTileCacheSize: 120,
+        maxPitch: 60
+      });
       GL.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
     } catch (e) { GL = null; return; }
     el("mapcard").classList.add("gl");
-    GL.on("style.load", onStyle);
+    const box = el("mlmap");
+    CAM.padH = box.clientHeight || 600;
+    GL.on("style.load", () => { clearTimeout(glErrT); onStyle(); });
     GL.on("click", e => { if (pickHome) saveHome(e.lngLat.lat, e.lngLat.lng); });
-    GL.on("error", () => { if (!glEver) glFallback(); });
-    GL.on("dragstart", () => { M.follow = false; clearTimeout(resumeT); });
+    GL.on("webglcontextlost", () => glFallback());
+    GL.on("error", ev => {
+      // Ignore individual tile/glyph/sprite errors; only fall back if initial style fails outright.
+      if (!glEver && ev && ev.error && !ev.tile && !glErrT) {
+        glErrT = setTimeout(() => { if (!glEver) glFallback(); }, 6000);
+      }
+    });
+    GL.on("dragstart", () => { M.follow = false; clearTimeout(resumeT); clearTimeout(lpTimer); });
     GL.on("dragend", () => { // while navigating, go back to following you a few seconds after you let go
       clearTimeout(resumeT); if (navOn) resumeT = setTimeout(() => { if (navOn && !M.follow) live(); }, 8000);
     });
+    GL.on("zoomstart", () => clearTimeout(lpTimer));
     GL.on("zoom", e => {
       M.z = GL.getZoom();
       if (CAM.on && e && e.originalEvent) { CAM.z = M.z; CAM.zT = M.z; CAM.zoff = M.z - baseZ(T.sp); } // pinch while following
     });
-    setTimeout(() => { if (!glEver) glFallback(); }, 12000);
+    // Long-press anywhere on the map to drop a pin and route there (works even without typing)
+    box.addEventListener("pointerdown", e => {
+      if (pickHome || navOn || e.button > 0) return;
+      lpStart = { x: e.clientX, y: e.clientY };
+      clearTimeout(lpTimer);
+      lpTimer = setTimeout(() => {
+        lpTimer = 0; if (!GL || !glReady || !lpStart) return;
+        const r = box.getBoundingClientRect(), ll = GL.unproject([lpStart.x - r.left, lpStart.y - r.top]);
+        pickPoint(ll.lat, ll.lng);
+      }, 550);
+    }, { passive: true });
+    box.addEventListener("pointermove", e => {
+      if (lpStart && Math.hypot(e.clientX - lpStart.x, e.clientY - lpStart.y) > 10) { clearTimeout(lpTimer); lpStart = null; }
+    }, { passive: true });
+    ["pointerup", "pointercancel"].forEach(ev => box.addEventListener(ev, () => { clearTimeout(lpTimer); lpStart = null; }, { passive: true }));
+    clearTimeout(glErrT);
+    glErrT = setTimeout(() => { if (!glEver) glFallback(); }, 15000);
   }
+  window.addEventListener("online", () => {
+    if (!GL && typeof maplibregl !== "undefined" && visible()) { glTried = false; initGL(); }
+  });
   function onStyle() { if (!GL) return; glReady = true; glEver = true; glLayers(); glSync(); }
   function glFallback() {
+    clearTimeout(glErrT);
     if (!GL) return;
     try { GL.remove(); } catch (e) {}
     GL = null; glReady = false; el("mapcard").classList.remove("gl"); csched();
+  }
+  function addDarkDetails() {
+    // OpenFreeMap's dark style omits parks and POIs; add them directly from the same vector source so all shops, hospitals, charging, transit and temples show cleanly.
+    const st = GL.getStyle(), srcs = (st && st.sources) || {}, vs = Object.keys(srcs).find(k => srcs[k].type === "vector");
+    if (!vs) return;
+    const beforeLabel = (st.layers || []).find(l => l.type === "symbol")?.id;
+    try {
+      if (!GL.getLayer("dk-park")) {
+        GL.addLayer({ id: "dk-park", type: "fill", source: vs, "source-layer": "park",
+          filter: ["match", ["geometry-type"], ["MultiPolygon", "Polygon"], true, false],
+          paint: { "fill-color": "#14261f", "fill-opacity": 0.6 } }, beforeLabel);
+      }
+      const poiPaint = { "text-color": "#c9d4e4", "text-halo-color": "#0c0f14", "text-halo-width": 1.2, "text-halo-blur": 0.4, "icon-opacity": 0.9 };
+      if (!GL.getLayer("dk-poi-transit")) {
+        GL.addLayer({ id: "dk-poi-transit", type: "symbol", source: vs, "source-layer": "poi", minzoom: 12.5,
+          filter: ["match", ["get", "class"], ["airport", "bus", "rail"], true, false],
+          layout: { "icon-image": ["to-string", ["get", "class"]], "icon-size": 0.72, "text-field": BILINGUAL_TF,
+            "text-font": ["Noto Sans Regular"], "text-size": 11.5, "text-anchor": "left", "text-offset": [0.9, 0], "text-max-width": 9 },
+          paint: { "text-color": "#8cc6ff", "text-halo-color": "#0c0f14", "text-halo-width": 1.2, "text-halo-blur": 0.4 } });
+      }
+      if (!GL.getLayer("dk-poi-top")) {
+        GL.addLayer({ id: "dk-poi-top", type: "symbol", source: vs, "source-layer": "poi", minzoom: 14.5,
+          filter: ["all", ["match", ["geometry-type"], ["MultiPoint", "Point"], true, false], [">=", ["get", "rank"], 1], ["<", ["get", "rank"], 7]],
+          layout: { "icon-image": ["match", ["get", "subclass"], ["florist", "furniture"], ["get", "subclass"], ["get", "class"]],
+            "icon-size": 0.85, "text-field": BILINGUAL_TF, "text-font": ["Noto Sans Regular"], "text-size": 11, "text-anchor": "top", "text-offset": [0, 0.7], "text-max-width": 8 },
+          paint: poiPaint });
+      }
+      if (!GL.getLayer("dk-poi-more")) {
+        GL.addLayer({ id: "dk-poi-more", type: "symbol", source: vs, "source-layer": "poi", minzoom: 16.5,
+          filter: ["all", ["match", ["geometry-type"], ["MultiPoint", "Point"], true, false], [">=", ["get", "rank"], 7], ["<", ["get", "rank"], 25]],
+          layout: { "icon-image": ["match", ["get", "subclass"], ["florist", "furniture"], ["get", "subclass"], ["get", "class"]],
+            "icon-size": 0.78, "text-field": BILINGUAL_TF, "text-font": ["Noto Sans Regular"], "text-size": 10.5, "text-anchor": "top", "text-offset": [0, 0.65], "text-max-width": 8 },
+          paint: poiPaint });
+      }
+    } catch (e) {}
   }
   function glLayers() {
     const c = accent(), rnd = { "line-cap": "round", "line-join": "round" };
     if (GL.getSource("route")) return; // layers already there
     for (const k in sent) delete sent[k];
-    // futuristic touch: glowing 3D buildings on the vector styles (skipped quietly if the style has no building layer)
+    if (kind() === "dark") addDarkDetails();
+    // Subtle 3D buildings on vector styles (kept light so mid-range phones stay smooth)
     try {
       if (kind() !== "sat" && !GL.getLayer("bld3d")) {
         const srcs = GL.getStyle().sources || {}, vs = Object.keys(srcs).find(k => srcs[k].type === "vector");
-        if (vs) GL.addLayer({ id: "bld3d", type: "fill-extrusion", source: vs, "source-layer": "building", minzoom: 14.5,
-          paint: { "fill-extrusion-color": kind() === "dark" ? "#1b2a3d" : "#d6dde8", "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
-                   "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0], "fill-extrusion-opacity": 0.8 } });
+        if (vs) GL.addLayer({ id: "bld3d", type: "fill-extrusion", source: vs, "source-layer": "building", minzoom: 15,
+          paint: { "fill-extrusion-color": kind() === "dark" ? "#1d2838" : "#cfd8e3", "fill-extrusion-height": ["coalesce", ["get", "render_height"], 7],
+                   "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0], "fill-extrusion-opacity": 0.55 } });
       }
     } catch (e) {}
     try {
+      GL.addSource("acc", { type: "geojson", data: emptyFC() });
+      GL.addLayer({ id: "acc-fill", type: "fill", source: "acc", paint: { "fill-color": c, "fill-opacity": 0.14 } });
+      GL.addLayer({ id: "acc-ring", type: "line", source: "acc", paint: { "line-color": c, "line-opacity": 0.45, "line-width": 1.2 } });
       GL.addSource("nav", { type: "geojson", data: emptyFC() });
-      GL.addLayer({ id: "nav-case", type: "line", source: "nav", layout: rnd, paint: { "line-color": "#000000", "line-opacity": 0.5, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5, 17, 13] } });
-      GL.addLayer({ id: "nav", type: "line", source: "nav", layout: rnd, paint: { "line-color": NAVC, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 17, 8] } });
+      GL.addLayer({ id: "nav-case", type: "line", source: "nav", layout: rnd, paint: { "line-color": "#000000", "line-opacity": 0.55, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5, 17, 13] } });
+      GL.addLayer({ id: "nav", type: "line", source: "nav", layout: rnd, paint: { "line-color": NAVC, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 17, 8.5] } });
       GL.addSource("route", { type: "geojson", data: emptyFC() });
-      GL.addLayer({ id: "route-glow", type: "line", source: "route", layout: rnd, paint: { "line-color": c, "line-width": 12, "line-blur": 9, "line-opacity": 0.75 } });
+      GL.addLayer({ id: "route-glow", type: "line", source: "route", layout: rnd, paint: { "line-color": c, "line-width": 11, "line-blur": 8, "line-opacity": 0.65 } });
       GL.addLayer({ id: "route-main", type: "line", source: "route", layout: rnd, paint: { "line-color": c, "line-width": 4.5 } });
       GL.addLayer({ id: "route-core", type: "line", source: "route", layout: rnd, paint: { "line-color": "#ffffff", "line-width": 1.4, "line-opacity": 0.85 } });
       GL.addSource("ends", { type: "geojson", data: emptyFC() });
@@ -206,7 +307,7 @@
   }
   const sent = {}, ARROW = '<svg viewBox="0 0 24 24"><path d="M12 2.5L20 21l-8-4.2L4 21z"/></svg>';
   let lastAc = "";
-  function put(id, sig, data) { if (sent[id] === sig) return; sent[id] = sig; GL.getSource(id).setData(data); }
+  function put(id, sig, data) { if (sent[id] === sig || !GL.getSource(id)) return; sent[id] = sig; GL.getSource(id).setData(data); }
   // arrow while you are being followed (riding or navigating), pulsing dot otherwise
   function setPuck() {
     if (!posEl) return;
@@ -216,7 +317,7 @@
   function glSync() {
     if (!GL || !glReady || !visible()) return;
     const c = accent(), pts = M.view || [], ll = pts.map(q => [q[1], q[0]]); // saved rides only; the live trail is not drawn
-    if (c !== lastAc) { lastAc = c; ["route-glow", "route-main"].forEach(id => GL.setPaintProperty(id, "line-color", c)); }
+    if (c !== lastAc) { lastAc = c; ["route-glow", "route-main", "acc-ring"].forEach(id => GL.getLayer(id) && GL.setPaintProperty(id, "line-color", c)); if (GL.getLayer("acc-fill")) GL.setPaintProperty("acc-fill", "fill-color", c); }
     const line = a => a.length > 1 ? { type: "Feature", geometry: { type: "LineString", coordinates: a } } : emptyFC();
     put("route", "v" + ll.length + (ll[0] || ""), line(ll));
     const ahead = navLine();
@@ -224,6 +325,8 @@
     put("ends", "e" + ll.length + (ll[0] || ""), M.view && ll.length > 1 ? { type: "FeatureCollection", features: [
       { type: "Feature", properties: { c: "#2fe06b" }, geometry: { type: "Point", coordinates: ll[0] } },
       { type: "Feature", properties: { c: "#ff5a5a" }, geometry: { type: "Point", coordinates: ll[ll.length - 1] } }] } : emptyFC());
+    const showAcc = M.pos && !M.view && T.acc >= 12 && T.acc <= 250 && !chaseOn();
+    put("acc", showAcc ? M.pos[0].toFixed(5) + "," + M.pos[1].toFixed(5) + ":" + Math.round(T.acc) : "0", showAcc ? circlePoly(M.pos, T.acc) : emptyFC());
     if (M.pos && !M.view) {
       setPuck();
       if (!posEl.isConnected) { const q0 = M.snap ? M.snap.ll : M.pos; posMk.setLngLat([q0[1], q0[0]]); posMk.addTo(GL); }
@@ -235,14 +338,14 @@
     else if (homeEl.isConnected) homeMk.remove();
     if (M.from) { fromMk.setLngLat([M.from.lon, M.from.lat]); if (!fromEl.isConnected) fromMk.addTo(GL); }
     else if (fromEl.isConnected) fromMk.remove();
-    if (M.follow && !M.view && M.pos && !chaseOn()) GL.easeTo({ center: [M.pos[1], M.pos[0]], duration: 900, essential: true });
+    if (M.follow && !M.view && M.pos && !chaseOn()) GL.easeTo({ center: [M.pos[1], M.pos[0]], duration: 800, essential: true });
   }
 
   /* ---------- Google-style follow camera ---------- */
-  const baseZ = v => v > 45 ? 16.1 : v > 25 ? 16.7 : 17.3;       // zoom out a little when you go faster
+  const baseZ = v => v > 45 ? 16.2 : v > 25 ? 16.8 : 17.4;       // zoom out a little when you go faster
   const clampZ = z => Math.max(12, Math.min(19, z));
   const chaseOn = () => !!(GL && glReady && M.follow && !M.view && (navOn || R.on));
-  const camPad = () => ({ top: Math.round((el("mlmap").clientHeight || 600) * 0.18), bottom: 0, left: 0, right: 0 }); // arrow sits low on screen
+  const camPad = () => ({ top: Math.round((CAM.padH || 600) * 0.18), bottom: 0, left: 0, right: 0 }); // arrow sits low on screen
   function chaseReset() { CAM.on = false; CAM.lastFix = 0; if (CAM.raf) { cancelAnimationFrame(CAM.raf); CAM.raf = 0; } }
   function camFix(ll, spd) {       // a new GPS fix: glide the camera and arrow there over about a second
     if (!chaseOn() || !visible()) return;
@@ -251,7 +354,7 @@
       const c = GL.getCenter(); CAM.cur = [c.lat, c.lng]; CAM.bear = GL.getBearing(); CAM.pitch = GL.getPitch(); CAM.z = GL.getZoom(); CAM.on = true; CAM.lastFix = 0;
     }
     CAM.from = CAM.cur || ll; CAM.to = ll; CAM.t0 = now;
-    CAM.dur = CAM.lastFix ? Math.max(500, Math.min(1800, now - CAM.lastFix)) : 1200; CAM.lastFix = now;
+    CAM.dur = CAM.lastFix ? Math.max(450, Math.min(1600, now - CAM.lastFix)) : 1000; CAM.lastFix = now;
     CAM.b0 = CAM.bear; CAM.b1 = CAM.bear + dAng(norm360(CAM.bear), M.hd);
     CAM.zT = clampZ(baseZ(spd) + CAM.zoff);
     if (posMk) posMk.setRotation(M.hd);
@@ -261,12 +364,10 @@
   function camStep(t) {
     CAM.raf = 0;
     if (!chaseOn() || !visible()) { CAM.on = false; return; }
-    if (t - CAM.lt < 14) { CAM.raf = requestAnimationFrame(camStep); return; } // follows the screen refresh (about 60 to 70 fps on a 120 Hz phone)
-    CAM.lt = t;
     const k = Math.min(1, (t - CAM.t0) / CAM.dur);
     const cur = [lerp(CAM.from[0], CAM.to[0], k), lerp(CAM.from[1], CAM.to[1], k)];
     CAM.cur = cur; CAM.bear = lerp(CAM.b0, CAM.b1, k);
-    CAM.z += (CAM.zT - CAM.z) * 0.06; CAM.pitch += (PITCH - CAM.pitch) * 0.06;
+    CAM.z += (CAM.zT - CAM.z) * 0.08; CAM.pitch += (PITCH - CAM.pitch) * 0.08;
     posMk.setLngLat([cur[1], cur[0]]);
     GL.jumpTo({ center: [cur[1], cur[0]], bearing: norm360(CAM.bear), pitch: CAM.pitch, zoom: CAM.z, padding: camPad() });
     if (k < 1 || Math.abs(CAM.zT - CAM.z) > 0.02 || Math.abs(PITCH - CAM.pitch) > 0.3) CAM.raf = requestAnimationFrame(camStep);
@@ -348,23 +449,49 @@
 
   /* ---------- from / to search and route (India first) ---------- */
   const q = el("m-q"), qf = el("m-from"), res = el("m-res"), xb = el("m-x");
-  const INDIA = "68.1,6.7,97.4,35.7"; // west, south, east, north
-  let timer = 0, ctl = null, found = [], active = "to";
+  const INDIA = "68.1,6.7,97.5,37.2"; // covers all of India including Ladakh & J&K
+  let timer = 0, found = [], active = "to";
   const fmtT = m => m >= 60 ? Math.floor(m / 60) + " h " + Math.round(m % 60) + " min" : Math.max(1, Math.round(m)) + " min";
+  const fmtD = m => m < 1000 ? Math.round(m / 10) * 10 + " m" : (m < 10000 ? (m / 1000).toFixed(1) : Math.round(m / 1000)) + " km";
   const note = t => { res.innerHTML = '<div class="note" style="padding:12px 14px">' + t + "</div>"; res.hidden = false; };
   const near = () => M.pos ? "&lat=" + M.pos[0] + "&lon=" + M.pos[1] : "";
+  const viewbox = () => M.pos ? `&viewbox=${(M.pos[1] - 0.5).toFixed(4)},${(M.pos[0] + 0.5).toFixed(4)},${(M.pos[1] + 0.5).toFixed(4)},${(M.pos[0] - 0.5).toFixed(4)}&bounded=0` : "";
 
   function fromPhoton(j) {
-    return (j.features || []).map(f => {
+    const feats = j.features || [];
+    const inOnly = feats.filter(f => !f.properties || !f.properties.countrycode || f.properties.countrycode === "IN");
+    const use = inOnly.length ? inOnly : feats;
+    return use.map(f => {
       const p = f.properties || {};
-      return { name: p.name || p.street || p.city || "Place", lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
-        sub: [p.name && p.street ? p.street : null, p.district, p.city || p.county, p.state].filter(Boolean).join(", ") };
+      const type = p.osm_value && !["yes", "unclassified"].includes(p.osm_value) ? p.osm_value.replace(/_/g, " ") : "";
+      return {
+        name: p.name || p.street || p.city || "Place",
+        lat: f.geometry.coordinates[1],
+        lon: f.geometry.coordinates[0],
+        cc: p.countrycode || "",
+        sub: [type, p.name && p.street ? p.street : null, p.district, p.city || p.county, p.state, p.postcode].filter(Boolean).join(", ")
+      };
     });
   }
   function fromNominatim(a) {
     return (a || []).map(r => {
+      const ad = r.address || {};
       const parts = String(r.display_name || "").split(", ");
-      return { name: r.name || parts[0] || "Place", lat: parseFloat(r.lat), lon: parseFloat(r.lon), sub: parts.slice(1, 4).join(", ") };
+      const sub = [
+        r.type && !["yes", "administrative"].includes(r.type) ? r.type.replace(/_/g, " ") : "",
+        ad.road || ad.neighbourhood || "",
+        ad.suburb || ad.city_district || ad.village || ad.town || "",
+        ad.city || ad.county || ad.state_district || "",
+        ad.state || "",
+        ad.postcode || ""
+      ].filter(Boolean);
+      return {
+        name: r.name || parts[0] || "Place",
+        lat: parseFloat(r.lat),
+        lon: parseFloat(r.lon),
+        cc: "IN",
+        sub: sub.length ? [...new Set(sub)].join(", ") : parts.slice(1, 5).join(", ")
+      };
     });
   }
   // Requests go through the app (proper User-Agent, no browser CORS limits). Plain fetch is only a fallback for desktop testing.
@@ -373,26 +500,57 @@
   let seq = 0;
   async function search(v, deep) {
     const my = ++seq; note("Searching…");
-    const photon = () => net("https://photon.komoot.io/api/?q=" + encodeURIComponent(v) + "&limit=6&lang=en&bbox=" + INDIA + near()).then(fromPhoton);
-    const nomi = () => net("https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&limit=6&q=" + encodeURIComponent(v)).then(fromNominatim);
+    const vLow = v.toLowerCase();
+    const photon = () => net("https://photon.komoot.io/api/?q=" + encodeURIComponent(v) + "&limit=10&lang=en&bbox=" + INDIA + near()).then(fromPhoton);
+    const nomi = () => net("https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&countrycodes=in&limit=8&q=" + encodeURIComponent(v) + viewbox()).then(fromNominatim);
     const run = async f => { try { return { ok: true, v: await f() }; } catch (e) { return { ok: false, e }; } };
-    // Enter asks both services; typing asks Photon first and falls back to Nominatim
+    // Enter asks both services in parallel; typing asks Photon first and augments with Nominatim when India matches are sparse
     let rs = deep ? await Promise.all([run(nomi), run(photon)]) : [await run(photon)];
-    if (!deep && (!rs[0].ok || !rs[0].v.length)) rs.push(await run(nomi));
+    const phInCount = rs[0].ok ? rs[0].v.filter(x => !x.cc || x.cc === "IN").length : 0;
+    if (!deep && (!rs[0].ok || phInCount < 3)) rs.push(await run(nomi));
     if (my !== seq) return;
     const all = rs.flatMap(r => r.ok ? r.v : []), err = rs.filter(r => !r.ok).map(r => r.e && r.e.message).filter(Boolean)[0];
     const seen = new Set();
-    found = all.filter(x => { if (isNaN(x.lat) || isNaN(x.lon)) return false; const k = x.lat.toFixed(3) + "," + x.lon.toFixed(3); if (seen.has(k)) return false; seen.add(k); return true; });
+    found = all.filter(x => {
+      if (isNaN(x.lat) || isNaN(x.lon)) return false;
+      const k = Math.round(x.lat * 2000) + "," + Math.round(x.lon * 2000); // ~55 m dedup
+      if (seen.has(k)) return false; seen.add(k); return true;
+    });
+    const inMatches = found.filter(x => !x.cc || x.cc === "IN");
+    if (inMatches.length) found = inMatches;
+    if (M.pos) {
+      found.forEach(x => { x.dm = hav(M.pos, [x.lat, x.lon]); });
+      found.sort((a, b) => {
+        const pa = a.name.toLowerCase().startsWith(vLow) ? 0 : 1, pb = b.name.toLowerCase().startsWith(vLow) ? 0 : 1;
+        return (pa - pb) || (a.dm - b.dm);
+      });
+    }
+    found = found.slice(0, 10);
     if (found.length) { showResults(); return; }
     if (err && rs.every(r => !r.ok)) note("Search failed: " + esc(err) + ". Check your internet and try again.");
-    else note("No places found in India. Try a landmark, area or city name.");
+    else note("No places found in India. Try a landmark, area, pin code or city.");
   }
   function showResults() {
     if (!found.length && active === "to") { res.hidden = true; return; }
     const mine = active === "from" ? '<button data-i="-1"><b>My location</b><small>Use GPS as the start</small></button>' : "";
-    res.innerHTML = mine + found.map((f, i) => `<button data-i="${i}"><b>${esc(f.name)}</b><small>${esc(f.sub)}</small></button>`).join("");
+    res.innerHTML = mine + found.map((f, i) => {
+      const dm = f.dm != null ? f.dm : (M.pos ? hav(M.pos, [f.lat, f.lon]) : null);
+      const dist = dm != null ? `<span style="float:right;color:var(--mut);font-size:12px;font-weight:400;margin-left:8px">${fmtD(dm)}</span>` : "";
+      return `<button data-i="${i}"><b>${dist}${esc(f.name)}</b><small>${esc(f.sub)}</small></button>`;
+    }).join("");
     res.hidden = false;
     res.querySelectorAll("button").forEach(b => b.onclick = () => choose(+b.dataset.i));
+  }
+  async function pickPoint(lat, lon) {
+    const label = lat.toFixed(5) + ", " + lon.toFixed(5);
+    const dest = { name: "Dropped pin", lat, lon, sub: label };
+    useDest(dest);
+    try {
+      const r = await net(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}`);
+      if (M.dest !== dest) return;
+      const nm = r.name || String(r.display_name || "").split(", ")[0];
+      if (nm) { dest.name = nm; q.value = nm; remember(dest); renderDest(); }
+    } catch (e) {}
   }
   const recents = () => LS.get("recents", []);
   function remember(d) {
@@ -441,7 +599,7 @@
       active = which; if (which === "to") xb.hidden = !inp.value;
       clearTimeout(timer); const v = inp.value.trim();
       if (v.length < 3) { if (!v) { found = recents(); showResults(); } else res.hidden = true; return; }
-      timer = setTimeout(() => search(v, false), 450);
+      timer = setTimeout(() => search(v, false), 300);
     });
   }
   bind(q, "to"); bind(qf, "from");
@@ -507,11 +665,21 @@
     if (!st) { routing = false; M.needRoute = true; center(d.lat, d.lon); M.z = 13; oneShot(); renderDest(); return; }
     M.needRoute = false; renderDest();
     try {
-      const u = `https://router.project-osrm.org/route/v1/driving/${st[1]},${st[0]};${d.lon},${d.lat}?overview=full&geometries=geojson&steps=true`;
-      const j = await net(u);
-      if (M.dest !== d) { routing = false; return; } // you picked another place or cleared it while this was loading
-      if (j.code !== "Ok" || !j.routes.length) throw new Error("no route");
-      prepRoute(j.routes[0]);
+      const coords = `${st[1]},${st[0]};${d.lon},${d.lat}`;
+      const urls = [
+        `https://router.project-osrm.org/route/v1/driving/${coords}?alternatives=false&overview=full&geometries=geojson&steps=true`,
+        `https://routing.openstreetmap.de/routed-car/route/v1/driving/${coords}?alternatives=false&overview=full&geometries=geojson&steps=true`
+      ];
+      let route = null;
+      for (const u of urls) {
+        try {
+          const j = await net(u);
+          if (M.dest !== d) { routing = false; return; } // you picked another place or cleared it while this was loading
+          if (j && j.code === "Ok" && j.routes && j.routes.length) { route = j.routes[0]; break; }
+        } catch (e) {}
+      }
+      if (!route) throw new Error("no route");
+      prepRoute(route);
     } catch (e) { M.nav = null; M.steps = null; M.navInfo = { err: true }; }
     routing = false; if (M.dest !== d) return; renderDest(); sched();
     if (M.nav && !navOn) fit(M.nav);
@@ -563,8 +731,8 @@
     return best;
   }
   function afterLayout() { // the map card changes size when navigation starts or ends
-    requestAnimationFrame(() => { if (GL && glReady) GL.resize(); csched(); });
-    setTimeout(() => { if (GL && glReady) GL.resize(); sched(); }, 350);
+    requestAnimationFrame(() => { CAM.padH = el("mlmap").clientHeight || CAM.padH; if (GL && glReady) GL.resize(); if (!GL) csched(); });
+    setTimeout(() => { CAM.padH = el("mlmap").clientHeight || CAM.padH; if (GL && glReady) GL.resize(); sched(); }, 350);
   }
   function startNav() {
     if (!M.dest) return;
@@ -573,10 +741,12 @@
     navOn = true; offCnt = 0; M.follow = true; M.view = null; stepIdx = Math.min(1, M.steps.length - 1); said = 0; lastStep = -1;
     CAM.zoff = 0; chaseReset();
     if (document.activeElement) document.activeElement.blur();
+    document.body.classList.add("navfull");
     el("mapcard").classList.add("nav"); el("m-nav").hidden = false; el("n-bar").hidden = false; res.hidden = true;
     try { if (AB && AB.setBackIntercept) AB.setBackIntercept(true); } catch (e) {}
     navRide = false; if (!R.on) { window.rideStart(false); navRide = true; }
-    try { el("mapcard").scrollIntoView({ block: "start" }); } catch (e) {} afterLayout();
+    watchStart();
+    afterLayout();
     let first = "Starting navigation. " + M.steps[stepIdx].text + ".";
     if (M.pos) {
       const p0 = project(M.pos); if (p0.off < 60) M.hd = p0.hd;
@@ -590,11 +760,13 @@
   }
   function stopNav(endRide) {
     const was = navOn; navOn = false; offCnt = 0; pendingStart = false; M.live = null; M.navPos = null; M.snap = null; clearTimeout(resumeT);
+    document.body.classList.remove("navfull");
     el("mapcard").classList.remove("nav"); el("m-nav").hidden = true; el("n-bar").hidden = true;
     try { if (AB && AB.setBackIntercept) AB.setBackIntercept(false); } catch (e) {}
     stopSay();
     if (endRide && navRide && R.on) window.rideStop();
     navRide = false; chaseReset();
+    if (!R.on && !visible()) watchStop();
     if (was) { afterLayout(); if (GL && glReady && !chaseOn()) GL.easeTo({ pitch: 0, bearing: 0, duration: 600 }); }
     renderDest();
   }
@@ -676,29 +848,34 @@
     el("m-grid").innerHTML = card("Distance", R.on ? T.km.toFixed(2) : null, "km") + card("Average", avg ? avg.toFixed(1) : null, "km/h") +
       card("Top speed", R.on && T.vmax ? Math.round(T.vmax) : null, "km/h");
     el("m-loc").classList.toggle("attn", (navOn || R.on) && !M.follow && !M.view);
-    if (R.on && M.pos) sched();
   }
 
   /* ---------- GPS ---------- */
   function onPos(p) {
-    const c = p.coords, ll = [c.latitude, c.longitude];
-    if (c.accuracy > 150) { setMsg("GPS weak: ±" + Math.round(c.accuracy) + " m"); return; }
-    if (c.accuracy > 50 && (R.on || navOn)) { setMsg("GPS weak: ±" + Math.round(c.accuracy) + " m"); return; } // not good enough to record or navigate
+    const c = p.coords, ll = [c.latitude, c.longitude], acc = Math.round(c.accuracy || 0);
+    if (acc > 180) {
+      T.acc = acc;
+      setMsg("GPS weak (±" + acc + " m) — turn on Precise location");
+      return;
+    }
+    T.acc = acc;
     M.pos = ll; LS.set("lastPos", ll); T.fixT = Date.now();
     let v = c.speed != null && !isNaN(c.speed) ? c.speed * 3.6 : null;
     T.hist.push({ t: T.fixT, ll }); while (T.hist.length && T.fixT - T.hist[0].t > 45000) T.hist.shift();
-    if (R.on) {
+    // Strict filtering only for recorded ride distance/route so stationary drift and coarse fixes don't corrupt rides
+    if (R.on && acc <= 35) {
       const lp = T.pts[T.pts.length - 1];
       if (!lp) { T.pts.push(ll); T.lastT = p.timestamp; }
       else {
         const d = hav(lp, ll), dt = Math.max(1, (p.timestamp - T.lastT) / 1000);
-        if (d >= 6 && d / dt < 50) { T.pts.push(ll); T.km += d / 1000; if (v == null) v = d / dt * 3.6; T.lastT = p.timestamp; }
+        const minD = (v != null && v >= 2) ? 5 : Math.max(6, Math.min(15, acc * 0.5));
+        if (d >= minD && d / dt < 50) { T.pts.push(ll); T.km += d / 1000; if (v == null) v = d / dt * 3.6; T.lastT = p.timestamp; }
       }
       if (v != null && v < 140 && v > T.vmax) T.vmax = v;
     }
     T.sp = v != null && v >= 1 ? v : 0;
     if (M.needRoute && M.dest) routeTo();
-    if (navOn) navTick(ll); else M.snap = null;
+    if (navOn && acc <= 80) navTick(ll); else if (!navOn) M.snap = null;
     // heading: the GPS heading while moving, else the direction between fixes; on the planned road, the road's direction
     const pf = T.hist.length > 1 ? T.hist[T.hist.length - 2].ll : null;
     let hd = c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 1.5 ? c.heading : (pf && hav(pf, ll) >= 8 ? bearing(pf, ll) : null);
@@ -706,12 +883,15 @@
     if (hd != null) M.hd = norm360(M.hd + dAng(M.hd, hd) * 0.5);
     if (GL) { sched(); if (chaseOn()) camFix(M.snap ? M.snap.ll : ll, T.sp); }
     else if (M.follow && !M.view) center(ll[0], ll[1]); else csched();
-    setMsg(R.on ? "Recording your route · GPS ±" + Math.round(c.accuracy) + " m" : null);
+    const weakNote = acc > 100 ? " · turn on Precise location" : "";
+    setMsg(R.on ? "Recording your route · GPS ±" + acc + " m" + weakNote : acc > 100 ? "GPS ±" + acc + " m" + weakNote : null);
   }
   function onErr(e) { setMsg(e.code === 1 ? "Location is off for this app. Allow it in Settings." : "Searching for GPS…"); }
   const geo = () => navigator.geolocation;
-  const GO = { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 };
-  function oneShot() { if (geo()) geo().getCurrentPosition(onPos, onErr, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }); }
+  const GO = { enableHighAccuracy: true, maximumAge: 1000, timeout: 25000 };
+  function oneShot() { if (geo()) geo().getCurrentPosition(onPos, onErr, { enableHighAccuracy: true, timeout: 15000, maximumAge: 15000 }); }
+  function watchStart() { if (geo() && T.watch == null) T.watch = geo().watchPosition(onPos, onErr, GO); }
+  function watchStop() { if (T.watch != null) { geo().clearWatch(T.watch); T.watch = null; } }
 
   // True while the scooter is really moving (speed, or position change in the last 45 s). Used so that coasting or
   // regen braking downhill (no power drawn, or current flowing back into the battery) does not end the ride.
@@ -728,21 +908,23 @@
     if (!was && R.on) {
       Object.assign(T, { pts: [], km: 0, vmax: 0, sp: 0, lastT: 0, hist: [] }); M.view = null;
       if (!M.dest) { M.follow = true; if (M.pos) { M.z = 17; center(M.pos[0], M.pos[1]); } }
-      if (geo() && T.watch == null) T.watch = geo().watchPosition(onPos, onErr, GO);
+      watchStart();
       setMsg();
     }
   };
   window.rideStop = function (end) {
     const was = R.on, n = S.rides.length; stopOrig(end);
     if (!was) return;
-    if (T.watch != null) { geo().clearWatch(T.watch); T.watch = null; }
+    // Keep GPS alive while turn-by-turn navigation or the Ride tab is still open
+    if (!navOn && !visible()) watchStop();
     if (S.rides.length > n) {
       const r = S.rides[S.rides.length - 1];
       r.km = Math.round(T.km * 100) / 100; r.vmax = Math.round(T.vmax); r.route = thin(T.pts);
       S.rides.forEach((x, i) => { if (i < S.rides.length - 60) delete x.route; }); // keep routes for the latest 60 rides
       LS.set("rides", S.rides);
     }
-    T.sp = 0; setMsg(); stats(); renderList(); sched(); chaseReset();
+    if (!navOn) T.sp = 0;
+    setMsg(); stats(); renderList(); sched(); chaseReset();
     if (GL && glReady && !navOn) GL.easeTo({ pitch: 0, bearing: 0, duration: 700 });
   };
   function thin(a, max = 700) {
@@ -768,14 +950,21 @@
   /* ---------- lifecycle ---------- */
   let shown = false, tk = 0;
   setInterval(() => {
-    const vis = visible();
+    const vis = visible() && !document.hidden;
     if (vis && !shown) {
-      shown = true; if (!glTried) setTimeout(() => { if (visible() && !glTried) initGL(); }, 380); if (GL && glReady) GL.resize();
-      draw(); setMsg(); renderList(); renderDest(); if (GL) sched(); if (T.watch == null) oneShot();
+      shown = true;
+      if (!glTried) setTimeout(() => { if (visible() && !glTried) initGL(); }, 250);
+      if (GL && glReady) { CAM.padH = el("mlmap").clientHeight || CAM.padH; GL.resize(); glSync(); }
+      else draw();
+      setMsg(); renderList(); renderDest();
+      watchStart();
     }
-    if (!vis) shown = false;
+    if (!vis && shown) {
+      shown = false;
+      if (!R.on && !navOn) watchStop();
+    }
     if (vis && ++tk % 4 === 0) stats();
   }, 300);
-  addEventListener("resize", () => { if (GL && glReady) GL.resize(); sched(); });
+  addEventListener("resize", () => { CAM.padH = el("mlmap").clientHeight || CAM.padH; if (GL && glReady) GL.resize(); sched(); });
   setMsg(); stats(); renderList();
 })();
