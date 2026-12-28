@@ -2,7 +2,6 @@ package com.komaki.x1rangepro
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
@@ -102,7 +101,7 @@ object Updater {
         val c = open(url)
         try {
             if (c.responseCode !in 200..299) throw Exception("Download failed: HTTP ${c.responseCode}")
-            val total = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) c.contentLengthLong else c.contentLength.toLong()
+            val total = c.contentLengthLong
             c.inputStream.use { i ->
                 out.outputStream().use { o ->
                     val buf = ByteArray(64 * 1024); var done = 0L; var last = -1
@@ -123,31 +122,21 @@ object Updater {
         return out
     }
 
-    /** Opens Android's installer. If "install unknown apps" is not yet allowed (API 26+), opens that switch instead. Returns false in that case. */
+    /** Opens Android's installer. If "install unknown apps" is not yet allowed, opens that switch instead. Returns false in that case. */
     fun install(act: MainActivity, apk: File): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !act.packageManager.canRequestPackageInstalls()) {
+        if (!act.packageManager.canRequestPackageInstalls()) {
             act.startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${act.packageName}"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
             return false
         }
-        val intent = Intent(Intent.ACTION_VIEW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            val uri = FileProvider.getUriForFile(act, act.packageName + ".fileprovider", apk)
-            intent.setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } else {
-            // Android 5.0–6.0 PackageInstaller requires a readable file:// URI rather than content://.
-            val extDir = File(act.externalCacheDir ?: act.cacheDir, "updates").apply { mkdirs() }
-            val extApk = File(extDir, "update.apk")
-            if (extApk.canonicalPath != apk.canonicalPath) {
-                apk.copyTo(extApk, overwrite = true)
-            }
-            extApk.setReadable(true, false)
-            intent.setDataAndType(Uri.fromFile(extApk), "application/vnd.android.package-archive")
-        }
-        act.startActivity(intent)
+        val uri = FileProvider.getUriForFile(act, act.packageName + ".fileprovider", apk)
+        act.startActivity(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
         return true
     }
 }

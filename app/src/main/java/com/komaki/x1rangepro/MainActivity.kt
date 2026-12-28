@@ -106,25 +106,6 @@ class MainActivity : AppCompatActivity() {
     private fun blePerms(): Array<String> =
         (requiredPerms() + Manifest.permission.ACCESS_FINE_LOCATION).distinct().toTypedArray()
 
-    private var storageCallback: ((Boolean) -> Unit)? = null
-    private val storageLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            val cb = storageCallback; storageCallback = null
-            cb?.invoke(granted)
-        }
-
-    /** Storage permission for saving backups to Downloads on Android 6–9 (API 23–28). Main thread only. */
-    fun requestStoragePermission(cb: (Boolean) -> Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            cb(true); return
-        }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
-            cb(true); return
-        }
-        storageCallback = cb
-        storageLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-    }
-
     /** Must be called on the main thread. */
     fun requestBlePermissions(cb: (Boolean) -> Unit) {
         val all = blePerms().all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
@@ -138,13 +119,11 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setKeepOn(true) // default: screen stays on while the app is open
         // ask Android for the phone's highest refresh rate (120 Hz where supported)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            try {
-                @Suppress("DEPRECATION") val d = windowManager.defaultDisplay
-                val best = d.supportedModes.maxByOrNull { it.refreshRate }
-                if (best != null) window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
-            } catch (e: Throwable) {}
-        }
+        try {
+            @Suppress("DEPRECATION") val d = windowManager.defaultDisplay
+            val best = d.supportedModes.maxByOrNull { it.refreshRate }
+            if (best != null) window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
+        } catch (e: Throwable) {}
         web = WebView(this).apply { setBackgroundColor(Color.BLACK); setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null); overScrollMode = android.view.View.OVER_SCROLL_NEVER }
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -191,14 +170,6 @@ class MainActivity : AppCompatActivity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (request.url.host == HOST) return false
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
-                return true
-            }
-
-            @Deprecated("Deprecated in Java")
-            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
-                val uri = Uri.parse(url)
-                if (uri.host == HOST) return false
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                 return true
             }
         }
