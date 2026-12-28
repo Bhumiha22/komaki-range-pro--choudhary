@@ -73,10 +73,10 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
         StatusWidget.save(act.applicationContext, soc, rangeKm, charging, etaMin)
     }
 
-    // ---- voice guidance: the phone's own text-to-speech, ducking music while it talks ----
+    // ---- voice guidance & scooter assistant: the phone's own text-to-speech, preferring a clean female voice ----
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var pendingSay: String? = null
+    private val pendingSay = mutableListOf<Pair<String, Int>>()
     private val navAttrs = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
@@ -84,22 +84,46 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
         .setAudioAttributes(navAttrs).build()
     private val audio: AudioManager? = act.getSystemService(AudioManager::class.java)
 
-    private fun speakNow(text: String) {
-        val e = tts ?: return
-        audio?.requestAudioFocus(focusReq)
-        e.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nav")
+    private fun pickFemaleVoice(e: TextToSpeech): android.speech.tts.Voice? = try {
+        val femaleHints = listOf("-ena", "-enc", "-ene", "-sfg", "-tpf", "-tpc", "-iob", "-gba", "-gbc", "-gbg")
+        val maleHints = listOf("-enb", "-end", "-iom", "-iol", "-tpd", "-gbb", "-gbd", "-rjs")
+        val maleWord = Regex("(^|[^a-z])male([^a-z]|$)")
+        e.voices?.filter { it.locale?.language.equals("en", ignoreCase = true) }
+            ?.maxByOrNull { v ->
+                val n = v.name.lowercase(Locale.ROOT)
+                val country = v.locale.country.uppercase(Locale.ROOT)
+                var score = 0
+                if (country == "IN") score += 100
+                else if (country == "US" || country == "GB") score += 40
+                if (!v.isNetworkConnectionRequired) score += 50
+                if (n.contains("female") || femaleHints.any { n.contains(it) }) score += 60
+                if (!n.contains("female") && (maleWord.containsMatchIn(n) || maleHints.any { n.contains(it) })) score -= 80
+                if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 10
+                score
+            }
+    } catch (_: Throwable) {
+        null
     }
 
-    @JavascriptInterface
-    fun speak(text: String) {
+    private fun speakNow(text: String, mode: Int) {
+        val e = tts ?: return
+        audio?.requestAudioFocus(focusReq)
+        e.speak(text, mode, null, "v_${System.nanoTime()}")
+    }
+
+    private fun enqueueSpeech(text: String, mode: Int) {
         act.runOnUiThread {
             if (tts == null) {
-                pendingSay = text
+                if (mode == TextToSpeech.QUEUE_FLUSH) pendingSay.clear()
+                pendingSay.add(text to mode)
                 tts = TextToSpeech(act.applicationContext) { status ->
                     val e = tts
                     if (status == TextToSpeech.SUCCESS && e != null) {
                         val r = e.setLanguage(Locale("en", "IN"))
                         if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) e.setLanguage(Locale.US)
+                        pickFemaleVoice(e)?.let { runCatching { e.voice = it } }
+                        e.setSpeechRate(0.95f)
+                        e.setPitch(1.04f)
                         e.setAudioAttributes(navAttrs)
                         e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                             override fun onStart(id: String?) {}
@@ -107,16 +131,27 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
                             override fun onError(id: String?) { audio?.abandonAudioFocusRequest(focusReq) }
                         })
                         ttsReady = true
-                        pendingSay?.let { speakNow(it) }
-                        pendingSay = null
+                        pendingSay.toList().forEach { (t, m) -> speakNow(t, m) }
+                        pendingSay.clear()
                     }
                 }
-            } else if (ttsReady) speakNow(text) else pendingSay = text
+            } else if (ttsReady) {
+                speakNow(text, mode)
+            } else {
+                if (mode == TextToSpeech.QUEUE_FLUSH) pendingSay.clear()
+                pendingSay.add(text to mode)
+            }
         }
     }
 
     @JavascriptInterface
-    fun stopSpeak() { act.runOnUiThread { tts?.stop(); audio?.abandonAudioFocusRequest(focusReq) } }
+    fun speak(text: String) = enqueueSpeech(text, TextToSpeech.QUEUE_FLUSH)
+
+    @JavascriptInterface
+    fun speakQueued(text: String) = enqueueSpeech(text, TextToSpeech.QUEUE_ADD)
+
+    @JavascriptInterface
+    fun stopSpeak() { act.runOnUiThread { pendingSay.clear(); tts?.stop(); audio?.abandonAudioFocusRequest(focusReq) } }
 
     @JavascriptInterface
     fun setKeepOn(on: Boolean) { act.runOnUiThread { act.setKeepOn(on) } }

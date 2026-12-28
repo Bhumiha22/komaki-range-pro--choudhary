@@ -487,6 +487,9 @@ body:not(.light) .mapcard.gl .maplibregl-canvas{filter:none}
     <div class="pills" id="themePills" style="margin:10px 0"><button data-th="auto">Auto</button><button data-th="light">Light</button><button data-th="dark">Dark</button></div>
     <label class="opt"><span>Keep screen on<small>The screen stays awake while the app is open</small></span><input type="checkbox" id="keepOn" checked></label>
     <div class="note">Auto uses the light look from 6 am to 6 pm and the dark look at night. The map follows it.</div></div></details>
+  <details class="card cat"><summary><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></span><span>Voice<small>Scooter status, charge and alerts</small></span></summary><div class="body">
+    <label class="opt"><span>Scooter voice alerts<small>Speaks charge, range, low battery, charging ETA and full charge</small></span><input type="checkbox" id="voiceAlerts" checked></label>
+    <div class="row" style="margin:8px 0 0"><button class="b g" id="bTestVoice">Test voice</button></div></div></details>
   <details class="card cat"><summary><span class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span><span>Your data<small>Backup and restore</small></span></summary><div class="body">
     <div class="note" style="margin:10px 0">Your rides, Home, ranges and settings stay on this phone when you install a newer version of the app. Make a backup before you ever uninstall it.</div>
     <div class="row"><button class="b g" id="bBackup">Back up data</button><button class="b" id="bRestore">Restore data</button></div>
@@ -980,6 +983,7 @@ setMode();
 <script src="updater.js"></script>
 <script src="glass.js"></script>
 <script src="widget.js"></script>
+<script src="voice.js"></script>
 <script src="maplibre-gl.js" async></script>
 <script src="ridemap.js"></script>
 </body>
