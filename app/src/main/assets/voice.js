@@ -1,4 +1,4 @@
-/* Scooter voice assistant (polished, clear female TTS via AndroidBle):
+/* Scooter voice assistant (smooth, natural female TTS via AndroidBle):
    - On connect: greets you, announces battery %, approx Normal-mode range, low-battery reminder (<20%), and any battery issues.
    - Low charge (<20% and <=10%): reminds you to charge while not plugged in.
    - Charger plugged in: announces how long until full charge (after current settles) and any battery issues.
@@ -30,7 +30,7 @@
         if (!queue) speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text);
         u.lang = "en-IN";
-        u.rate = 0.90;
+        u.rate = 1.0;
         u.pitch = 1.0;
         speechSynthesis.speak(u);
       }
@@ -70,11 +70,11 @@
   }
 
   function welcomeMsg(soc, km) {
-    return "Welcome back. Your Komaki X 1 is at " + soc + " percent battery. Estimated range is about " + km + " kilometres in Normal mode.";
+    return "Welcome back to Komaki X1, your scooter is at " + soc + " percent and you have about " + km + " kilometres of range in Normal mode.";
   }
 
-  function faultMsg(fs) {
-    return fs.length ? " Attention. Battery issue detected: " + fs.join(", ") + ". Please check your scooter." : "";
+  function faultText(fs) {
+    return fs.length ? "Battery alert, " + fs.join(", ").toLowerCase() + " detected, please check your scooter." : "";
   }
 
   if (testBtn) {
@@ -83,11 +83,12 @@
       if (i) {
         const soc = Math.round(i.soc), km = normalRangeKm(soc);
         let msg = welcomeMsg(soc, km);
-        if (soc < 20 && i.cur <= 0.2) msg += " Please plug in the charger soon, as your battery is low.";
-        msg += faultMsg(faultNames(i.prot));
+        if (soc < 20 && i.cur <= 0.2) msg = msg.slice(0, -1) + ", please plug in the charger soon because your battery is low.";
+        const fs = faultNames(i.prot);
+        if (fs.length) msg += " " + faultText(fs);
         speak(msg, false);
       } else {
-        speak("Welcome back. Your Komaki X 1 voice alerts are ready.", false);
+        speak("Welcome back to Komaki X1, your voice alerts are ready.", false);
       }
     };
   }
@@ -119,14 +120,15 @@
     const eta = typeof chgEta === "function" ? chgEta() : null;
     let msg;
     if (soc >= 100 || eta === 0) {
-      msg = "Charger connected. Your Komaki X 1 is already fully charged. You can unplug the charger.";
+      msg = "Charger connected, your Komaki X1 is already fully charged, so you can unplug it now.";
       fullSaid = true;
     } else if (eta != null && eta >= 1) {
-      msg = "Charger connected. Your battery is at " + soc + " percent. It will be fully charged in about " + fmtTimeWords(eta) + ".";
+      msg = "Charger connected at " + soc + " percent, your scooter will be fully charged in about " + fmtTimeWords(eta) + ".";
     } else {
-      msg = "Charger connected. Your battery is at " + soc + " percent. Estimating the time to full charge.";
+      msg = "Charger connected at " + soc + " percent, estimating your full charge time.";
     }
-    msg += faultMsg(faultNames(J.info.prot));
+    const fs = faultNames(J.info.prot);
+    if (fs.length) msg += " " + faultText(fs);
     chgSaid = true;
     say(msg, true);
   }
@@ -163,20 +165,20 @@
       if (charging) {
         const eta = typeof chgEta === "function" ? chgEta() : null;
         if (soc >= 100 || eta === 0) {
-          msg += " Your scooter is already fully charged. Please unplug the charger.";
+          msg = msg.slice(0, -1) + ", and your scooter is already fully charged so you can unplug the charger.";
           fullSaid = true;
         } else if (eta != null && eta >= 1) {
-          msg += " Charging now. Full charge in about " + fmtTimeWords(eta) + ".";
+          msg = msg.slice(0, -1) + ", charging now and ready in about " + fmtTimeWords(eta) + ".";
         } else {
-          msg += " Charging now.";
+          msg = msg.slice(0, -1) + ", and it is charging now.";
         }
         chgSaid = true;
       } else if (soc < 20) {
-        msg += " Please plug in the charger soon, as your battery is low.";
+        msg = msg.slice(0, -1) + ", please plug in the charger soon because your battery is low.";
         low20 = true;
         if (soc <= 10) low10 = true;
       }
-      msg += faultMsg(fs);
+      if (fs.length) msg += " " + faultText(fs);
       wasChg = charging;
       say(msg, false);
       return;
@@ -187,7 +189,7 @@
     lastProt = prot;
     if (newMask) {
       const nfs = faultNames(newMask);
-      if (nfs.length) say(faultMsg(nfs).trim(), true);
+      if (nfs.length) say(faultText(nfs), true);
     }
 
     // 3. Charger plugged in / unplugged
@@ -212,7 +214,7 @@
         fullSaid = true;
         clearTimeout(chgTimer);
         chgTimer = 0;
-        say("Charging complete. Your Komaki X 1 is now 100 percent charged. Please unplug the charger.", true);
+        say("Your Komaki X1 is now fully charged at 100 percent, please unplug the charger.", true);
       } else if (soc < 98) {
         fullSaid = false;
       }
@@ -228,10 +230,10 @@
     } else if (soc <= 10 && !low10) {
       low10 = true;
       low20 = true;
-      say("Warning. Your battery is very low at " + soc + " percent. Please charge as soon as possible.", true);
+      say("Warning, your battery is critically low at " + soc + " percent, please charge as soon as possible.", true);
     } else if (soc < 20 && !low20) {
       low20 = true;
-      say("Reminder. Your battery is low at " + soc + " percent. Please plug in the charger soon.", true);
+      say("Your battery is low at " + soc + " percent, please plug in the charger soon.", true);
     }
   }
 

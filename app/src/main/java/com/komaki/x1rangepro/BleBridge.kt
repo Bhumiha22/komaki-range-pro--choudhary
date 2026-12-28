@@ -106,10 +106,20 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
         null
     }
 
+    private var activeUtterances = java.util.concurrent.atomic.AtomicInteger(0)
+
     private fun speakNow(text: String, mode: Int) {
         val e = tts ?: return
-        audio?.requestAudioFocus(focusReq)
+        if (mode == TextToSpeech.QUEUE_FLUSH) activeUtterances.set(0)
+        if (activeUtterances.getAndIncrement() == 0) audio?.requestAudioFocus(focusReq)
         e.speak(text, mode, null, "v_${System.nanoTime()}")
+    }
+
+    private fun releaseFocusIfDone() {
+        if (activeUtterances.decrementAndGet() <= 0) {
+            activeUtterances.set(0)
+            audio?.abandonAudioFocusRequest(focusReq)
+        }
     }
 
     private fun enqueueSpeech(text: String, mode: Int) {
@@ -123,13 +133,13 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
                         val r = e.setLanguage(Locale("en", "IN"))
                         if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) e.setLanguage(Locale.US)
                         pickFemaleVoice(e)?.let { runCatching { e.voice = it } }
-                        e.setSpeechRate(0.90f)
+                        e.setSpeechRate(1.0f)
                         e.setPitch(1.0f)
                         e.setAudioAttributes(navAttrs)
                         e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                             override fun onStart(id: String?) {}
-                            override fun onDone(id: String?) { audio?.abandonAudioFocusRequest(focusReq) }
-                            override fun onError(id: String?) { audio?.abandonAudioFocusRequest(focusReq) }
+                            override fun onDone(id: String?) = releaseFocusIfDone()
+                            override fun onError(id: String?) = releaseFocusIfDone()
                         })
                         ttsReady = true
                         pendingSay.toList().forEach { (t, m) -> speakNow(t, m) }
@@ -152,7 +162,14 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
     fun speakQueued(text: String) = enqueueSpeech(text, TextToSpeech.QUEUE_ADD)
 
     @JavascriptInterface
-    fun stopSpeak() { act.runOnUiThread { pendingSay.clear(); tts?.stop(); audio?.abandonAudioFocusRequest(focusReq) } }
+    fun stopSpeak() {
+        act.runOnUiThread {
+            pendingSay.clear()
+            activeUtterances.set(0)
+            tts?.stop()
+            audio?.abandonAudioFocusRequest(focusReq)
+        }
+    }
 
     @JavascriptInterface
     fun setKeepOn(on: Boolean) { act.runOnUiThread { act.setKeepOn(on) } }
