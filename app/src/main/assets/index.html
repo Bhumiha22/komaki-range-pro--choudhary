@@ -645,7 +645,7 @@ function jbdFeed(b){
       const now=Date.now(),prev=J.info&&J.info.t;
       J.info={volt:u(0)/100,cur:sg(2)/100,rem:u(4)/100,nom:u(6)/100,cyc:u(8),prot:u(16),soc:d[19],cellsN:d[21],temps:t,t:now};
       if(R.on&&prev&&J.info.cur<0)R.wh+=J.info.volt*-J.info.cur*Math.min(now-prev,5000)/36e5;
-      if(!J.ok){J.ok=true;LS.set("jbdok",true)}cacheInfo();chgUpdate(J.info,prev||now);autoPower(J.info)}
+      if(!J.ok){J.ok=true;LS.set("jbdok",true)}cacheInfo();chgUpdate(J.info,prev||now);autoPower(J.info);if(window.voiceTick)window.voiceTick()}
     else if(f[1]===4){const c=[];for(let k=0;k+1<len;k+=2)c.push(u(k));J.cells=c}
   }
 }

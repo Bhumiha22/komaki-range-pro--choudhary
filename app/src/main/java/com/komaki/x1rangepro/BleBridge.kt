@@ -73,7 +73,7 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
         StatusWidget.save(act.applicationContext, soc, rangeKm, charging, etaMin)
     }
 
-    // ---- voice guidance & scooter assistant: the phone's own text-to-speech, preferring a clean female voice ----
+    // ---- voice guidance & scooter assistant: pre-warmed local female TTS (zero connect delay) ----
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private val pendingSay = mutableListOf<Pair<String, Int>>()
@@ -88,20 +88,21 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
         val femaleHints = listOf("-ena", "-enc", "-ene", "-sfg", "-tpf", "-tpc", "-iob", "-gba", "-gbc", "-gbg")
         val maleHints = listOf("-enb", "-end", "-iom", "-iol", "-tpd", "-gbb", "-gbd", "-rjs")
         val maleWord = Regex("(^|[^a-z])male([^a-z]|$)")
-        e.voices?.filter { it.locale?.language.equals("en", ignoreCase = true) }
-            ?.maxByOrNull { v ->
-                val n = v.name.lowercase(Locale.ROOT)
-                val country = v.locale.country.uppercase(Locale.ROOT)
-                var score = 0
-                if (country == "IN") score += 100
-                else if (country == "US" || country == "GB") score += 40
-                if (!v.isNetworkConnectionRequired) score += 50
-                if (n.contains("female") || femaleHints.any { n.contains(it) }) score += 60
-                if (!n.contains("female") && (maleWord.containsMatchIn(n) || maleHints.any { n.contains(it) })) score -= 80
-                if (v.quality >= android.speech.tts.Voice.QUALITY_VERY_HIGH) score += 40
-                else if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 25
-                score
-            }
+        val enVoices = e.voices?.filter { it.locale?.language.equals("en", ignoreCase = true) }.orEmpty()
+        // Strictly prefer offline/local voices so speech starts instantly with no network delay or breakup.
+        val pool = enVoices.filter { !it.isNetworkConnectionRequired }.ifEmpty { enVoices }
+        pool.maxByOrNull { v ->
+            val n = v.name.lowercase(Locale.ROOT)
+            val country = v.locale.country.uppercase(Locale.ROOT)
+            var score = 0
+            if (country == "IN") score += 100
+            else if (country == "US" || country == "GB") score += 40
+            if (n.contains("female") || femaleHints.any { n.contains(it) }) score += 60
+            if (!n.contains("female") && (maleWord.containsMatchIn(n) || maleHints.any { n.contains(it) })) score -= 80
+            if (v.quality >= android.speech.tts.Voice.QUALITY_VERY_HIGH) score += 40
+            else if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 25
+            score
+        }
     } catch (_: Throwable) {
         null
     }
@@ -115,11 +116,44 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
         e.speak(text, mode, null, "v_${System.nanoTime()}")
     }
 
-    private fun releaseFocusIfDone() {
+    private fun releaseFocusIfDone(id: String?) {
+        if (id == "warm") return
         if (activeUtterances.decrementAndGet() <= 0) {
             activeUtterances.set(0)
             audio?.abandonAudioFocusRequest(focusReq)
         }
+    }
+
+    private fun ensureTts() {
+        if (tts != null) return
+        tts = TextToSpeech(act.applicationContext) { status ->
+            val e = tts
+            if (status == TextToSpeech.SUCCESS && e != null) {
+                val r = e.setLanguage(Locale("en", "IN"))
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) e.setLanguage(Locale.US)
+                pickFemaleVoice(e)?.let { runCatching { e.voice = it } }
+                e.setSpeechRate(1.0f)
+                e.setPitch(1.0f)
+                e.setAudioAttributes(navAttrs)
+                e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) = releaseFocusIfDone(id)
+                    override fun onError(id: String?) = releaseFocusIfDone(id)
+                })
+                ttsReady = true
+                if (pendingSay.isNotEmpty()) {
+                    pendingSay.toList().forEach { (t, m) -> speakNow(t, m) }
+                    pendingSay.clear()
+                } else {
+                    // Silent warm-up loads the voice model into RAM ahead of scooter connect (no audio focus duck).
+                    runCatching { e.playSilentUtterance(10, TextToSpeech.QUEUE_ADD, "warm") }
+                }
+            }
+        }
+    }
+
+    init {
+        act.runOnUiThread { ensureTts() }
     }
 
     private fun enqueueSpeech(text: String, mode: Int) {
@@ -127,25 +161,7 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
             if (tts == null) {
                 if (mode == TextToSpeech.QUEUE_FLUSH) pendingSay.clear()
                 pendingSay.add(text to mode)
-                tts = TextToSpeech(act.applicationContext) { status ->
-                    val e = tts
-                    if (status == TextToSpeech.SUCCESS && e != null) {
-                        val r = e.setLanguage(Locale("en", "IN"))
-                        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) e.setLanguage(Locale.US)
-                        pickFemaleVoice(e)?.let { runCatching { e.voice = it } }
-                        e.setSpeechRate(1.0f)
-                        e.setPitch(1.0f)
-                        e.setAudioAttributes(navAttrs)
-                        e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                            override fun onStart(id: String?) {}
-                            override fun onDone(id: String?) = releaseFocusIfDone()
-                            override fun onError(id: String?) = releaseFocusIfDone()
-                        })
-                        ttsReady = true
-                        pendingSay.toList().forEach { (t, m) -> speakNow(t, m) }
-                        pendingSay.clear()
-                    }
-                }
+                ensureTts()
             } else if (ttsReady) {
                 speakNow(text, mode)
             } else {

@@ -237,5 +237,6 @@
     }
   }
 
+  window.voiceTick = tick;
   setInterval(tick, 1000);
 })();
