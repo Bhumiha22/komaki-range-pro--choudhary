@@ -98,7 +98,8 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
                 if (!v.isNetworkConnectionRequired) score += 50
                 if (n.contains("female") || femaleHints.any { n.contains(it) }) score += 60
                 if (!n.contains("female") && (maleWord.containsMatchIn(n) || maleHints.any { n.contains(it) })) score -= 80
-                if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 10
+                if (v.quality >= android.speech.tts.Voice.QUALITY_VERY_HIGH) score += 40
+                else if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) score += 25
                 score
             }
     } catch (_: Throwable) {
@@ -122,8 +123,8 @@ class BleBridge(private val act: MainActivity, private val web: WebView) {
                         val r = e.setLanguage(Locale("en", "IN"))
                         if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) e.setLanguage(Locale.US)
                         pickFemaleVoice(e)?.let { runCatching { e.voice = it } }
-                        e.setSpeechRate(0.95f)
-                        e.setPitch(1.04f)
+                        e.setSpeechRate(0.90f)
+                        e.setPitch(1.0f)
                         e.setAudioAttributes(navAttrs)
                         e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                             override fun onStart(id: String?) {}
