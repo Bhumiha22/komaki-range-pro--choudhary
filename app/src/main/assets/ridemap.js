@@ -741,11 +741,11 @@
     navOn = true; offCnt = 0; M.follow = true; M.view = null; stepIdx = Math.min(1, M.steps.length - 1); said = 0; lastStep = -1;
     CAM.zoff = 0; chaseReset();
     if (document.activeElement) document.activeElement.blur();
-    document.body.classList.add("navfull");
     el("mapcard").classList.add("nav"); el("m-nav").hidden = false; el("n-bar").hidden = false; res.hidden = true;
     try { if (AB && AB.setBackIntercept) AB.setBackIntercept(true); } catch (e) {}
     navRide = false; if (!R.on) { window.rideStart(false); navRide = true; }
     watchStart();
+    try { el("mapcard").scrollIntoView({ block: "start" }); } catch (e) {}
     afterLayout();
     let first = "Starting navigation. " + M.steps[stepIdx].text + ".";
     if (M.pos) {
@@ -760,7 +760,6 @@
   }
   function stopNav(endRide) {
     const was = navOn; navOn = false; offCnt = 0; pendingStart = false; M.live = null; M.navPos = null; M.snap = null; clearTimeout(resumeT);
-    document.body.classList.remove("navfull");
     el("mapcard").classList.remove("nav"); el("m-nav").hidden = true; el("n-bar").hidden = true;
     try { if (AB && AB.setBackIntercept) AB.setBackIntercept(false); } catch (e) {}
     stopSay();
